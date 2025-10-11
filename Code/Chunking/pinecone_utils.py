@@ -36,21 +36,21 @@ def remove_pinecone_db(db_name):
     pc = Pinecone(api_key=pinecone_api_key)
 
     if db_name in pc.list_indexes().names():
-        pc.drop_index(db_name)
+        pc.delete_index(db_name)
 
-def pinecone_upload(file_name,chunks):
+def pinecone_upload(db_name,file_name,chunks):
     print("Loading Sentence Transformer...")
     model = SentenceTransformer('all-MiniLM-L6-v2')
     print("Model Loaded")
 
-    index = get_pinecone_connection("koha")
+    index = get_pinecone_connection(db_name)
 
     print(f"A preparar {len(chunks)} chunks para o upsert...")
     vectors_to_upsert = []
     duplicate_count = 0
 
+
     for chunk in chunks:
-        # fixme eliminar figuras ect
         embedding = model.encode(chunk).tolist()
 
         query_result = index.query(
