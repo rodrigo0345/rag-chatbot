@@ -1,0 +1,3 @@
+from .RedmineIssuesHandler import RedmineIssuesHandler
+from .KohaGithubIssuesHandler import KohaGithubIssuesHandler
+from .SiteHandler import SiteHandler
