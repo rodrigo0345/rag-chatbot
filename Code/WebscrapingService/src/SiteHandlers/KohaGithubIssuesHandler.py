@@ -5,7 +5,9 @@ from bs4 import BeautifulSoup, Tag
 from selenium.common import NoSuchElementException
 from typing_extensions import override
 
+from Code.WebscrapingService.src.OutputHandlers import OutputHandler
 from Code.WebscrapingService.src.SiteHandlers.SiteHandler import SiteHandler
+from Code.WebscrapingService.src.Types import IssueType
 from Code.WebscrapingService.src.Types.FormatedIssue import FormattedIssue
 from selenium.webdriver.remote.webdriver import WebDriver
 from selenium.webdriver.common.by import By
@@ -14,8 +16,8 @@ class KohaGithubIssuesHandler(SiteHandler):
 
     WEBSITE_URL = "https://gitlab.com/koha-community/kohadevbox/-/issues"
 
-    def __init__(self, logger: Logger):
-        super().__init__(self.WEBSITE_URL, logger)
+    def __init__(self, logger: Logger, output_handler: OutputHandler):
+        super().__init__(website_url=self.WEBSITE_URL, logger=logger, output_handler=output_handler)
         self._logger = logger
         self._has_switched_to_closed = False
 
@@ -50,6 +52,7 @@ class KohaGithubIssuesHandler(SiteHandler):
             date=date,
             title=title,
             answer=answer.strip(),
+            type=IssueType.BUG
         )
 
         return [issue]

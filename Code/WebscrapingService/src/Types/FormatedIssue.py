@@ -1,4 +1,9 @@
+import enum
 from dataclasses import dataclass
+
+class IssueType(enum.Enum):
+    BUG = "bug"
+    DOCUMENTATION = "documentation"
 
 @dataclass
 class FormattedIssue:
@@ -7,6 +12,8 @@ class FormattedIssue:
     question: str
     answer: str
     date: str
+    type: IssueType = IssueType.BUG
+
 
     def to_dict(self):
         return {
@@ -14,5 +21,6 @@ class FormattedIssue:
             "url": self.url,
             "date": self.date,
             "question": self.question,
-            "answer": self.answer
+            "answer": self.answer,
+            "type": self.type.value
         }
