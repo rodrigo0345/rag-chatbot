@@ -26,22 +26,48 @@ def get_pinecone_connection(db_name):
 
     return pc.Index(db_name)
 
-def pinecone_upload(file_name,chunks):
+def remove_pinecone_db(db_name):
+    load_dotenv()
+
+    pinecone_api_key = os.getenv("PINECONE_API_KEY")
+
+    if not pinecone_api_key:
+        raise ValueError("PINECONE_API_KEY not defined")
+    pc = Pinecone(api_key=pinecone_api_key)
+
+    if db_name in pc.list_indexes().names():
+        pc.delete_index(db_name)
+
+def pinecone_upload(db_name,file_name,chunks):
     print("Loading Sentence Transformer...")
     model = SentenceTransformer('all-MiniLM-L6-v2')
     print("Model Loaded")
 
-    index = get_pinecone_connection("koha")
+    index = get_pinecone_connection(db_name)
 
     print(f"A preparar {len(chunks)} chunks para o upsert...")
     vectors_to_upsert = []
+    duplicate_count = 0
+
 
     for chunk in chunks:
-        # fixme eliminar figuras ect
-        # print("-------------------------")
-        # print(chunk)
-
         embedding = model.encode(chunk).tolist()
+
+        query_result = index.query(
+            vector=embedding,
+            top_k=1,
+            include_metadata=False
+        )
+
+        is_duplicate = False
+        if query_result['matches']:
+            top_match_score = query_result['matches'][0]['score']
+            if top_match_score > 0.999:
+                is_duplicate = True
+
+        if is_duplicate:
+            duplicate_count += 1
+            continue
 
         chunk_id = str(uuid.uuid4())
         metadata = {'text': chunk, 'source': file_name}
@@ -51,6 +77,11 @@ def pinecone_upload(file_name,chunks):
             'values': embedding,
             'metadata': metadata
         })
+
+    if not vectors_to_upsert:
+        print("Nenhum chunk novo para adicionar.")
+        print(f"Total de duplicados encontrados e ignorados: {duplicate_count}")
+        return
 
     batch_size = 100
 
