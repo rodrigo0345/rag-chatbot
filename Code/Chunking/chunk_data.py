@@ -1,4 +1,4 @@
-import sys
+import argparse
 from pathlib import Path
 
 from pdf_chunking import PDFChunker
@@ -17,24 +17,38 @@ def pdf_chunking(db_name, directory, special_cleaning_funcs, **kwargs):
         filename = path_in_str.split("\\")[-1]
 
         cleaning_func = special_cleaning_funcs.get(filename)
-        chunks = chunker.parse_document(path_in_str, cleaning_func=cleaning_func)
+        chunks = chunker.parse_document(path_in_str, cleaning_func=cleaning_func, **kwargs)
 
         pinecone_upload(db_name,filename, chunks)
 
 
 # This file needs to be run from the root directory (helpdesk-chatbot)
 def main(args):
-    db_name = "koha"
+    chunk_size = args.chunk_size
+    chunk_overlap = args.chunk_overlap
+
+    db_name = args.rag_db
+    doc_path = args.data_path
+
     remove_pinecone_db(db_name)
 
-    doc_path = "./Data"
     special_cleaning_funcs = {
         "MU17976.7 - Manual de utilização do Koha.pdf": keep_manual_cleaning,
     }
 
-    pdf_chunking(db_name, doc_path, special_cleaning_funcs, chunk_size=1000, chunk_overlap=250)
+    pdf_chunking(db_name, doc_path, special_cleaning_funcs, chunk_size=chunk_size, chunk_overlap=chunk_overlap)
 
     return
 
 if __name__ == "__main__":
-    main(sys.argv)
+    parser = argparse.ArgumentParser(prog='Keep Data-Chunker',
+                                     description='This program is used to chunk the documentation present in the --data_path directory. The program should be ran from the root directory (helpdesk-chatbot)',
+                                     epilog='The results of running this code can be seen in the updated --rag_db database')
+
+    parser.add_argument('--chunk_size', help='The final size for each chunk of data', nargs='?', default=200, const=200, type=int)
+    parser.add_argument('--chunk_overlap', help='The final overlap size on each chunk of data', nargs='?', default=50, const=50, type=int)
+    parser.add_argument('--data_path', help='The path where the data retrieved from', nargs='?', default="./Data", const="./Data", type=str)
+    parser.add_argument('--rag_db', help='The name of the RAG database where the results will be stored', nargs='?', default="koha", const="koha", type=str)
+    parser_args = parser.parse_args()
+
+    main(parser_args)
