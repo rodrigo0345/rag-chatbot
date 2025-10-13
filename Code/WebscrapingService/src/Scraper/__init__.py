@@ -1,1 +1,1 @@
-from .Scrapper import Scrapper
+from .Scraper import Scrapper
