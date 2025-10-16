@@ -1,10 +1,10 @@
 import argparse
 from pathlib import Path
 
-from pdf_chunking import PDFChunker
-from pinecone_utils import pinecone_upload,remove_pinecone_db
+from Code.Chunking.pdf_chunking import PDFChunker
+from Code.Chunking.pinecone_utils import pinecone_upload,remove_pinecone_db
 
-from chunking_utils import keep_manual_cleaning
+from Code.Chunking.chunking_utils import keep_manual_cleaning
 
 
 def pdf_chunking(db_name, directory, special_cleaning_funcs, **kwargs):
