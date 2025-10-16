@@ -16,8 +16,8 @@ class KohaGithubIssuesHandler(SiteHandler):
 
     WEBSITE_URL = "https://gitlab.com/koha-community/kohadevbox/-/issues"
 
-    def __init__(self, logger: Logger, output_handler: OutputHandler):
-        super().__init__(website_url=self.WEBSITE_URL, logger=logger, output_handler=output_handler)
+    def __init__(self, logger: Logger, output_handler: OutputHandler, headless: bool = True):
+        super().__init__(website_url=self.WEBSITE_URL, logger=logger, output_handler=output_handler, headless=headless)
         self._logger = logger
         self._has_switched_to_closed = False
 

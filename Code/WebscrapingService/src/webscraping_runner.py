@@ -11,18 +11,41 @@ from .SiteHandlers.KohaGithubIssuesHandler import KohaGithubIssuesHandler
 
 class WebscrapingRunner:
 
-    def __init__(self, lvl: int, pdf_path_dir: str):
+    def __init__(self, args):
+        pdf_path_dir = args.output_dir
+        log_level = args.log_level.lower()
+        website = args.website
+        headless = args.headless
 
         log_format = '%(levelname)s:%(name)s:%(message)s'
+
+        lvl = logging.INFO
+        if log_level == 'debug':
+            lvl = logging.DEBUG
+        elif log_level == 'warning':
+            lvl = logging.WARNING
+        elif log_level == 'error':
+            lvl = logging.ERROR
+
         logging.basicConfig(level=lvl, format=log_format)
 
         self.logger = Logger("WebscrapingRunner")
-
         self._scraper = Scrapper(self.logger)
-        output_handler = PdfOutputHandler(logger=self.logger, tmp_dir=pdf_path_dir)
-        koha_github_issues_handler = KohaDocumentationHandler(self.logger, output_handler)
 
-        self._scraper.add_handler(handler=koha_github_issues_handler)
+        output_handler = PdfOutputHandler(logger=self.logger, tmp_dir=pdf_path_dir)
+
+        website_handler = None
+        if website == 'redmine_issues':
+            website_handler = RedmineIssuesHandler(self.logger, output_handler, headless)
+        elif website == 'koha_github_issues':
+            website_handler = KohaGithubIssuesHandler(self.logger, output_handler, headless)
+        elif website == 'koha_docs':
+            website_handler = KohaDocumentationHandler(self.logger, output_handler, headless)
+        else:
+            self.logger.error(f"Unknown website: {website}")
+            sys.exit(1)
+
+        self._scraper.add_handler(handler=website_handler)
 
         self.logger.info("Initializing WebscrapingRunner")
 

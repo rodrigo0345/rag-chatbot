@@ -15,8 +15,8 @@ class KohaDocumentationHandler(SiteHandler):
     WEBSITE_URL = "https://koha-community.org"
     WEBSITE_ENTRY_POINT = "https://koha-community.org/documentation/"
 
-    def __init__(self, logger: Logger, output_handler: OutputHandler):
-        super().__init__(self.WEBSITE_URL, logger, output_handler)
+    def __init__(self, logger: Logger, output_handler: OutputHandler, headless: bool = True):
+        super().__init__(self.WEBSITE_URL, logger, output_handler, headless=headless)
         self.set_first_page(self.WEBSITE_ENTRY_POINT)
         self._logger = logger
         self._has_switched_to_closed = False

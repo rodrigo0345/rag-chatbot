@@ -13,21 +13,19 @@ class RedmineIssuesHandler(SiteHandler):
 
     WEBSITE_URL = "https://www.redmine.org/issues"
 
-    def __init__(self, logger: Logger, output_handler: OutputHandler):
-        super().__init__(self.WEBSITE_URL, logger, output_handler)
+    def __init__(self, logger: Logger, output_handler: OutputHandler, headless: bool = True):
+        super().__init__(self.WEBSITE_URL, logger, output_handler, headless=headless)
         self._logger = logger
 
     def find_issues(self, main_content: BeautifulSoup) -> List[FormattedIssue]:
-        pass
+        return []
 
     def to_pdf(self):
-        pass
-    
+        return
+
     # needs to be changed
     def is_page_fully_loaded(self, driver: WebDriver) -> bool:
-        try:
-            combined_selector = "ul.issuable-list, h1[data-testid='work-item-title']"
-            driver.find_element(By.CSS_SELECTOR, combined_selector)
-            return True
-        except:
-            return False
+        return True
+
+    def load_extra_links(self, soup) -> bool:
+        return False
