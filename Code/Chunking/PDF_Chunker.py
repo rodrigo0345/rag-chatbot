@@ -3,7 +3,6 @@ from Code.Chunking.chunker import Chunker
 from langchain_community.document_loaders import PyMuPDFLoader
 
 
-
 class PDFChunker(Chunker):
     def __init__(self):
         super().__init__()
