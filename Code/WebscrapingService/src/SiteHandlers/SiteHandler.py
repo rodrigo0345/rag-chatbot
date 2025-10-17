@@ -150,8 +150,9 @@ class SiteHandler(ABC):
                 issues_to_process = list(self._issues)
                 self._issues.clear()
 
-            self._logger.info(f"[PDF-Writer] Processing {len(issues_to_process)} issues into a PDF.")
-            self._output_handler.generate_report(issues_to_process)
+            self._logger.info(f"[PDF-Writer] Processing {len(issues_to_process)} issues into a PDFs.")
+            for issue in issues_to_process:
+                self._output_handler.generate_report([issue])
 
     def request_url(self, url: str) -> bool:
         try:
