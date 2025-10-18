@@ -4,7 +4,6 @@ import time
 import threading
 import queue
 
-import html2text
 from logging import Logger
 from typing import List
 from abc import ABC, abstractmethod
@@ -16,7 +15,6 @@ from webdriver_manager.chrome import ChromeDriverManager
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.remote.webdriver import WebDriver
 from selenium.common.exceptions import TimeoutException
-from selenium.webdriver.remote.remote_connection import LOGGER
 
 from ..OutputHandlers import OutputHandler
 from ..Types.FormatedIssue import FormattedIssue
@@ -35,7 +33,8 @@ class SiteHandler(ABC):
             output_writer_delay: float = 20.0,
             headless: bool = True,
             output_prefix: str = "issue_",
-            cache: Cache = Cache()
+            cache: Cache = Cache(),
+            delay_between_requests: float = 1.0
     ):
         self._logger = logger
         self._website_url = website_url
@@ -45,6 +44,7 @@ class SiteHandler(ABC):
         self._output_handler = output_handler
         self._output_writer_delay = output_writer_delay
         self._output_prefix = output_prefix
+        self._delay_between_requests = delay_between_requests
 
         self._cache = cache
         self._key_visited_urls = f"visited_urls"
@@ -114,12 +114,14 @@ class SiteHandler(ABC):
     def _scraper_worker(self):
         while not self._stop_event.is_set():
             try:
+
                 page_url = self._url_queue.get(timeout=1)
             except queue.Empty:
                 continue
 
+            self._logger.critical(f"Scraping {page_url}...")
             if not self.request_url(page_url):
-                self._url_queue.task_done()
+                # self._url_queue.task_done()
                 continue
 
             while not self._stop_event.is_set():
@@ -169,6 +171,7 @@ class SiteHandler(ABC):
 
     def request_url(self, url: str) -> bool:
         try:
+            time.sleep(self._delay_between_requests)
             self.driver.get(url)
             return True
         except Exception as e:

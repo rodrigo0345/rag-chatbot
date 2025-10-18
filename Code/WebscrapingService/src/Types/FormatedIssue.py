@@ -4,6 +4,7 @@ from dataclasses import dataclass
 class IssueType(enum.Enum):
     BUG = "bug"
     DOCUMENTATION = "documentation"
+    MARC_FIELD = "marc_field"
 
 @dataclass
 class FormattedIssue:
