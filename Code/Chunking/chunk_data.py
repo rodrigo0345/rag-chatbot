@@ -1,7 +1,7 @@
 import argparse
 from pathlib import Path
 
-from Code.Chunking.pdf_chunking import PDFChunker
+from Code.Chunking.PDF_Chunker import PDFChunker
 from Code.Chunking.pinecone_utils import pinecone_upload,remove_pinecone_db
 
 from Code.Chunking.chunking_utils import keep_manual_cleaning
@@ -30,7 +30,10 @@ def main(args):
     db_name = args.rag_db
     doc_path = args.data_path
 
-    remove_pinecone_db(db_name)
+    clean_db = True if args.clean_db.lower() == "true" else False
+
+    if clean_db:
+        remove_pinecone_db(db_name)
 
     special_cleaning_funcs = {
         "MU17976.7 - Manual de utilização do Koha.pdf": keep_manual_cleaning,
@@ -49,6 +52,7 @@ if __name__ == "__main__":
     parser.add_argument('--chunk_overlap', help='The final overlap size on each chunk of data', nargs='?', default=50, const=50, type=int)
     parser.add_argument('--data_path', help='The path where the data retrieved from', nargs='?', default="./Data", const="./Data", type=str)
     parser.add_argument('--rag_db', help='The name of the RAG database where the results will be stored', nargs='?', default="koha", const="koha", type=str)
+    parser.add_argument('--clean_db', help='If you want to clean the current data in the rag database before inserting the new one', nargs='?', default='True', const='True', type=str)
     parser_args = parser.parse_args()
 
     main(parser_args)

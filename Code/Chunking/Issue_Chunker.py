@@ -1,9 +1,6 @@
-
-
 from Code.Chunking.chunker import Chunker
 
 from langchain_community.document_loaders import PyMuPDFLoader
-
 
 
 class PDFChunker(Chunker):
@@ -22,4 +19,4 @@ class PDFChunker(Chunker):
         if cleaning_func is not None:
             pdf_text = cleaning_func(pdf_text)
 
-        return self._parse_document(pdf_text, **kwargs)
+        return [pdf_text]
