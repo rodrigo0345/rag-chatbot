@@ -31,6 +31,11 @@ class Cache:
         with self._lock:
             Path(self._dir).mkdir(parents=True, exist_ok=True)
             path = self._path_for(caller, key)
+            # remove existing file so previous contents are deleted before writing
+            try:
+                os.remove(path)
+            except FileNotFoundError:
+                pass
             # write to a temporary file in the same directory then atomically replace
             dir_name = os.path.dirname(path)
             fd, tmp_path = tempfile.mkstemp(dir=dir_name)
