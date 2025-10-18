@@ -81,4 +81,4 @@ class PdfOutputHandler(OutputHandler):
 
         # Generate the PDF
         doc.build(story)
-        self._logger.info(f"Successfully generated report for {len(issues_to_process)} issues.")
+        self._logger.debug(f"Successfully generated report for {len(issues_to_process)} issues.")

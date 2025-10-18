@@ -20,6 +20,7 @@ from selenium.webdriver.remote.remote_connection import LOGGER
 
 from ..OutputHandlers import OutputHandler
 from ..Types.FormatedIssue import FormattedIssue
+from ..Cache.Cache import Cache
 
 
 class SiteHandler(ABC):
@@ -33,7 +34,8 @@ class SiteHandler(ABC):
             num_scraper_threads: int = 1,
             output_writer_delay: float = 20.0,
             headless: bool = True,
-            output_prefix: str = "issue_"
+            output_prefix: str = "issue_",
+            cache: Cache = Cache()
     ):
         self._logger = logger
         self._website_url = website_url
@@ -43,6 +45,10 @@ class SiteHandler(ABC):
         self._output_handler = output_handler
         self._output_writer_delay = output_writer_delay
         self._output_prefix = output_prefix
+
+        self._cache = cache
+        self._key_visited_urls = f"visited_urls"
+        self._key_unvisited_urls = f"unvisited_urls"
 
         self._url_queue = queue.Queue()
         self._found_issues: List[FormattedIssue] = []
@@ -61,17 +67,18 @@ class SiteHandler(ABC):
         options.add_argument("--output=/dev/null")
         options.add_experimental_option('excludeSwitches', ['enable-logging'])
 
-        logging.getLogger("requests").setLevel(logging.WARNING)
-        logging.getLogger("urllib3").setLevel(logging.WARNING)
-        logging.getLogger('selenium').setLevel(logging.NOTSET)
-        logging.getLogger('webdriver_manager').setLevel(logging.NOTSET)
-        LOGGER.setLevel(logging.WARNING)
+        logging.getLogger("requests").setLevel(logging.CRITICAL)
+        logging.getLogger("urllib3").setLevel(logging.CRITICAL)
+        logging.getLogger('selenium').setLevel(logging.CRITICAL)
+        logging.getLogger('webdriver_manager').setLevel(logging.CRITICAL)
 
         self.driver = webdriver.Chrome(
             service=ChromeService(ChromeDriverManager().install()),
             options=options
         )
         self._logger.info("Selenium WebDriver initialized.")
+
+        self.load_from_cache()
 
     def set_first_page(self, new_url: str):
         self._url_queue.put(new_url)
@@ -81,7 +88,7 @@ class SiteHandler(ABC):
         self._logger.info(f"Starting scrape of {self._website_url} with {self._num_scraper_threads} scraper threads.")
         self._stop_event.clear()
 
-        if self._url_queue.empty():
+        if len(self._url_queue.queue) == 0:
             self._url_queue.put(self._website_url)
             self._visited_urls.add(self._website_url)
 
@@ -102,6 +109,7 @@ class SiteHandler(ABC):
         if self.driver:
             self.driver.quit()
         self._logger.info("All threads stopped and WebDriver shut down.")
+        self._url_queue.empty()
 
     def _scraper_worker(self):
         while not self._stop_event.is_set():
@@ -144,6 +152,9 @@ class SiteHandler(ABC):
 
     def _pdf_writer_worker(self):
         while not self._stop_event.wait(self._output_writer_delay):
+
+            self.load_to_cache(self._visited_urls, self._url_queue)
+
             issues_to_process: List[FormattedIssue] = []
             with self._issues_lock:
                 if not self._issues:
@@ -154,7 +165,7 @@ class SiteHandler(ABC):
 
             self._logger.info(f"[PDF-Writer] Processing {len(issues_to_process)} issues into a PDFs.")
             for issue in issues_to_process:
-                self._output_handler.generate_report([issue])
+                self._output_handler.generate_report([issue], self._output_prefix)
 
     def request_url(self, url: str) -> bool:
         try:
@@ -169,11 +180,45 @@ class SiteHandler(ABC):
             full_url = urljoin(base_url, link['href'])
             with self._visited_urls_lock:
                 if self.is_url_in_website(full_url) and full_url not in self._visited_urls:
+                    full_url = full_url.split('#')[0] # pode ter um bug, mas depois descobre-se
                     self._visited_urls.add(full_url)
                     self._url_queue.put(full_url)
 
     def is_url_in_website(self, url: str) -> bool:
         return url.startswith(self._website_url)
+
+    def load_from_cache(self) -> None:
+        try:
+            visited = self._cache.get(self.website_url, self._key_visited_urls) or ""
+            unvisited = self._cache.get(self.website_url, self._key_unvisited_urls) or ""
+        except Exception as e:
+            self._logger.debug(f"Failed to load cache for {self.website_url}: {e}")
+            return
+        try:
+            visited_set = {u.strip() for u in visited.split(',') if u.strip()}
+            unvisited_list = [u.strip() for u in unvisited.split(',') if u.strip()]
+            self._logger.debug(f"Loaded {len(visited_set)} visited URLs and {len(unvisited_list)} unvisited URLs from cache.")
+        except Exception:
+            visited_set = set()
+            unvisited_list = []
+
+        with self._visited_urls_lock:
+            # preserve any existing visited URLs
+            self._visited_urls.update(visited_set)
+            for url in unvisited_list:
+                self._url_queue.put(url)
+
+    def load_to_cache(self, visited: set, unvisited: queue.Queue) -> None:
+        visited_set = set(visited) if visited else set()
+        unvisited_list = list(unvisited.queue) if unvisited else []
+
+        visited_str = ','.join(sorted(visited_set)) if visited_set else ''
+        unvisited_str = ','.join(unvisited_list) if unvisited_list else ''
+
+        if visited_str:
+            self._cache.set(self.website_url, self._key_visited_urls, visited_str)
+        if unvisited_str:
+            self._cache.set(self.website_url, self._key_unvisited_urls, unvisited_str)
 
     @abstractmethod
     def load_extra_links(self, soup) -> bool:

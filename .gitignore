@@ -5,6 +5,7 @@ Data/WebDoc
 # Environments
 .env
 .venv
+logs/
 env/
 venv/
 ENV/
