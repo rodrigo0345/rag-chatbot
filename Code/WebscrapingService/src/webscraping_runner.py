@@ -7,6 +7,7 @@ from Code.WebscrapingService.src.SiteHandlers import RedmineIssuesHandler, KohaD
 from .OutputHandlers import PdfOutputHandler
 from .Scraper import Scrapper
 from .SiteHandlers.KohaGithubIssuesHandler import KohaGithubIssuesHandler
+from .SiteHandlers.MARCDocumentationHandler import MARCDocumentationHandler
 
 
 class WebscrapingRunner:
@@ -41,6 +42,8 @@ class WebscrapingRunner:
             website_handler = KohaGithubIssuesHandler(self.logger, output_handler, headless)
         elif website == 'koha_docs':
             website_handler = KohaDocumentationHandler(self.logger, output_handler, headless)
+        elif website == 'marc_docs':
+            website_handler = MARCDocumentationHandler(self.logger, output_handler, headless)
         else:
             self.logger.error(f"Unknown website: {website}")
             sys.exit(1)

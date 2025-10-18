@@ -24,7 +24,7 @@ class MARCDocumentationHandler(SiteHandler):
     PDF_OUTPUT_PREFIX = "documentation_marc_koha_"
 
     def __init__(self, logger: Logger, output_handler: OutputHandler, headless: bool = True):
-        super().__init__(self.WEBSITE_URL, logger, output_handler, headless=headless, output_prefix=self.PDF_OUTPUT_PREFIX)
+        super().__init__(self.WEBSITE_URL, logger, output_handler, headless=headless, output_prefix=self.PDF_OUTPUT_PREFIX, delay_between_requests=15)
         self.set_first_page(self.WEBSITE_ENTRY_POINT)
         self._logger = logger
         # No html2text setup needed here, as we are manually building the output string with HTML tags.

@@ -33,7 +33,8 @@ class SiteHandler(ABC):
             num_scraper_threads: int = 1,
             output_writer_delay: float = 20.0,
             headless: bool = True,
-            output_prefix: str = "issue_"
+            output_prefix: str = "issue_",
+            delay_between_requests: float = 1.0
     ):
         self._logger = logger
         self._website_url = website_url
@@ -43,6 +44,7 @@ class SiteHandler(ABC):
         self._output_handler = output_handler
         self._output_writer_delay = output_writer_delay
         self._output_prefix = output_prefix
+        self._delay_between_requests = delay_between_requests
 
         self._url_queue = queue.Queue()
         self._found_issues: List[FormattedIssue] = []
@@ -106,12 +108,14 @@ class SiteHandler(ABC):
     def _scraper_worker(self):
         while not self._stop_event.is_set():
             try:
+
                 page_url = self._url_queue.get(timeout=1)
             except queue.Empty:
                 continue
 
+            self._logger.critical(f"Scraping {page_url}...")
             if not self.request_url(page_url):
-                self._url_queue.task_done()
+                # self._url_queue.task_done()
                 continue
 
             while not self._stop_event.is_set():
@@ -154,10 +158,11 @@ class SiteHandler(ABC):
 
             self._logger.info(f"[PDF-Writer] Processing {len(issues_to_process)} issues into a PDFs.")
             for issue in issues_to_process:
-                self._output_handler.generate_report([issue])
+                self._output_handler.generate_report([issue], self._output_prefix)
 
     def request_url(self, url: str) -> bool:
         try:
+            time.sleep(self._delay_between_requests)
             self.driver.get(url)
             return True
         except Exception as e:
