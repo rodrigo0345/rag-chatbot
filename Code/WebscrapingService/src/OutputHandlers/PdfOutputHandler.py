@@ -26,20 +26,17 @@ class HorizontalRule(Flowable):
 
 class PdfOutputHandler(OutputHandler):
 
-    def generate_report(self, issues_to_process: List[FormattedIssue]):
+    def generate_report(self, issues_to_process: List[FormattedIssue], output_prefix: str):
 
         if not self._engine:
             raise RuntimeError("HTML2Text engine is not defined")
 
         text_maker: html2text.HTML2Text = self._engine
-
         if not issues_to_process:
             raise RuntimeError("No issues to process")
 
         timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-        filename = f"{self._tmp_dir}/issues_report_{timestamp}.pdf"
-
-        self._logger.info(f"Generating PDF with ReportLab: {filename}")
+        filename = f"{self._tmp_dir}/{output_prefix}{timestamp}.pdf"
 
         doc = SimpleDocTemplate(
             filename,

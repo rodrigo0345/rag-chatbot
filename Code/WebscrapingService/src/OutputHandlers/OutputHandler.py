@@ -16,7 +16,7 @@ class OutputHandler(ABC):
         self._engine = engine
 
     @abstractmethod
-    def generate_report(self, issues_to_process: List[FormattedIssue]):
+    def generate_report(self, issues_to_process: List[FormattedIssue], prefix: str):
         pass
 
 

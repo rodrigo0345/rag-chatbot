@@ -32,7 +32,8 @@ class SiteHandler(ABC):
             delay: float = 10.0,
             num_scraper_threads: int = 1,
             output_writer_delay: float = 20.0,
-            headless: bool = True
+            headless: bool = True,
+            output_prefix: str = "issue_"
     ):
         self._logger = logger
         self._website_url = website_url
@@ -41,6 +42,7 @@ class SiteHandler(ABC):
         self._issues: List[FormattedIssue] = []
         self._output_handler = output_handler
         self._output_writer_delay = output_writer_delay
+        self._output_prefix = output_prefix
 
         self._url_queue = queue.Queue()
         self._found_issues: List[FormattedIssue] = []
@@ -151,7 +153,7 @@ class SiteHandler(ABC):
                 self._issues.clear()
 
             self._logger.info(f"[PDF-Writer] Processing {len(issues_to_process)} issues into a PDF.")
-            self._output_handler.generate_report(issues_to_process)
+            self._output_handler.generate_report(issues_to_process, self._output_prefix)
 
     def request_url(self, url: str) -> bool:
         try:

@@ -12,6 +12,7 @@ from selenium.webdriver.common.by import By
 class RedmineIssuesHandler(SiteHandler):
 
     WEBSITE_URL = "https://www.redmine.org/issues"
+    PDF_OUTPUT_PREFIX="issue_redmine_"
 
     def __init__(self, logger: Logger, output_handler: OutputHandler, headless: bool = True):
         super().__init__(self.WEBSITE_URL, logger, output_handler, headless=headless)
