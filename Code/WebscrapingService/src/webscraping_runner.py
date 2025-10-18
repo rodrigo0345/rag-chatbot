@@ -1,5 +1,5 @@
 import logging
-from logging import Logger
+from logging import Logger, getLogger
 import signal
 import sys
 
@@ -29,7 +29,7 @@ class WebscrapingRunner:
 
         logging.basicConfig(level=lvl, format=log_format)
 
-        self.logger = Logger("WebscrapingRunner")
+        self.logger = getLogger("WebscrapingRunner")
         self._scraper = Scrapper(self.logger)
 
         output_handler = PdfOutputHandler(logger=self.logger, tmp_dir=pdf_path_dir)
