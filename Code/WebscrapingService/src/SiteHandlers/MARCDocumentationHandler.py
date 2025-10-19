@@ -7,6 +7,9 @@ then formats its output as a FormattedIssue object with HTML tags
 ready for processing by the existing PdfOutputHandler.
 """
 import xml.etree.ElementTree as ET
+import os
+import html
+import html2text
 
 from Code.WebscrapingService.src.OutputHandlers import OutputHandler
 from Code.WebscrapingService.src.SiteHandlers.SiteHandler import SiteHandler
@@ -24,7 +27,7 @@ class MARCDocumentationHandler(SiteHandler):
     WEBSITE_URL = "https://marc.koha.keep.pt"
     PDF_OUTPUT_PREFIX = "documentation_marc_koha_"
 
-    def __init__(self, logger: Logger, output_handler: OutputHandler, headless: bool = True, sitemap_path: str = "marc_sitemap.xml"):
+    def __init__(self, logger: Logger, output_handler: OutputHandler, headless: bool = True, sitemap_path: str = None):
         """
         Initializes the handler.
 
@@ -33,8 +36,21 @@ class MARCDocumentationHandler(SiteHandler):
             output_handler: The handler for processing output.
             headless: Whether to run the browser in headless mode.
             sitemap_path: The local file path to the sitemap.xml to be processed.
+                         If None, uses the default sitemap in the same directory as this file.
         """
-        delay = 2.1
+        delay = 0
+        
+        # Store headless setting before parent init
+        self._headless = headless
+        self._driver_initialized = False
+        
+        # Track processed field numbers to avoid duplicates
+        self._processed_fields = set()
+        
+        # Set default sitemap path relative to this file
+        if sitemap_path is None:
+            current_dir = os.path.dirname(os.path.abspath(__file__))
+            sitemap_path = os.path.join(current_dir, "marc_sitemap.xml")
         
         super().__init__(
             website_url=self.WEBSITE_URL, 
@@ -47,8 +63,26 @@ class MARCDocumentationHandler(SiteHandler):
         
         self._logger = logger
         
+        # Initialize html2text engine for PDF output handler
+        self.html2text = html2text.HTML2Text()
+        self.html2text.ignore_links = True
+        self.html2text.ignore_images = True
+        self._output_handler.set_engine(self.html2text)
+        
         # Load URLs from the specified local sitemap file
         self.load_urls_from_sitemap(sitemap_path)
+
+    @override
+    def _initialize_driver(self):
+        """Override to defer driver initialization until needed."""
+        if not self._driver_initialized:
+            super()._initialize_driver()
+            self._driver_initialized = True
+
+    def _ensure_driver(self):
+        """Ensure driver is initialized before use."""
+        if not self._driver_initialized:
+            self._initialize_driver()
 
     def load_urls_from_sitemap(self, sitemap_path: str):
         """
@@ -95,7 +129,7 @@ class MARCDocumentationHandler(SiteHandler):
         field_title_tag = field_div.select_one('h4.field-title')
         field_name_tag = field_div.select_one('h2.field-name')
 
-        current_url = self.driver.current_url if self.driver else self.WEBSITE_URL
+        current_url = self.driver.current_url if self._driver_initialized and self.driver else self.WEBSITE_URL
 
         if not field_title_tag or not field_name_tag:
             self._logger.warning(f"Skipping malformed field block on URL: {current_url}")
@@ -111,21 +145,22 @@ class MARCDocumentationHandler(SiteHandler):
         occurrence_text = occurrence_tag.get_text(strip=True) if occurrence_tag else "N/A"
 
         indicators_tag = field_div.select_one('#field-indicators-container')
-        indicators_text = self._format_indicators_as_html(indicators_tag) if indicators_tag else "N/A"
+        indicators_text = self._format_indicators_as_text(indicators_tag) if indicators_tag else "N/A"
 
         subfields_tag = field_div.select_one('#field-subfields-container')
-        subfields_text = self._format_subfields_as_html(subfields_tag) if subfields_tag else "N/A"
+        subfields_text = self._format_subfields_as_text(subfields_tag) if subfields_tag else "N/A"
 
         answer_parts = [
-            f"<b>Ocorrência:</b> {occurrence_text}",
-            f"<b>Indicadores:</b><br/>{indicators_text}",
-            f"<b>Subcampos:</b><br/>{subfields_text}"
+            f"Ocorrência: {occurrence_text}",
+            f"\nIndicadores:\n{indicators_text}",
+            f"\nSubcampos:\n{subfields_text}"
         ]
-        full_answer = "<br/><br/>".join(answer_parts)
+        full_answer = "\n".join(answer_parts)
 
         current_date = datetime.now().strftime("%Y-%m-%d")
 
-        return FormattedIssue(
+        # Store field_number for use in PDF filename
+        issue = FormattedIssue(
             title=title,
             url=current_url,
             question=question,
@@ -133,15 +168,20 @@ class MARCDocumentationHandler(SiteHandler):
             date=current_date,
             type=IssueType.MARC_FIELD
         )
+        
+        # Add field_number as a custom attribute for PDF naming
+        issue._marc_field_number = field_number
+        
+        return issue
 
-    def _format_indicators_as_html(self, indicators_tag: Tag) -> str:
-        """Formats the Indicators section into clean text with HTML line breaks."""
+    def _format_indicators_as_text(self, indicators_tag: Tag) -> str:
+        """Formats the Indicators section into clean text."""
         content_spans = indicators_tag.select('span')
         lines = [span.get_text(strip=True) for span in content_spans if span.get_text(strip=True)]
-        return '<br/>'.join(lines)
+        return '\n'.join(lines)
 
-    def _format_subfields_as_html(self, subfields_tag: Tag) -> str:
-        """Formats the Subfields table and notes into text with HTML tags."""
+    def _format_subfields_as_text(self, subfields_tag: Tag) -> str:
+        """Formats the Subfields table and notes into plain text."""
         output = []
         rows = subfields_tag.select('table.field-subfields tr.field-subfield')
 
@@ -153,39 +193,60 @@ class MARCDocumentationHandler(SiteHandler):
                 subfield_id = subfield_id_tag.get_text(strip=True)
                 desc_text = subfield_desc_tag.get_text(strip=True)
 
-                output.append(f"&nbsp;&nbsp;- <b>{subfield_id}</b>: {desc_text}")
+                output.append(f"  - {subfield_id}: {desc_text}")
 
                 notes_list = row.select_one('.subfield-notes')
                 if notes_list:
                     notes = [li.get_text(strip=True) for li in notes_list.select('li.note')]
-                    output.append(f"&nbsp;&nbsp;&nbsp;&nbsp;<i>Notes:</i>")
-                    note_block = "<br/>&nbsp;&nbsp;&nbsp;&nbsp;".join(notes)
-                    output.append(f"&nbsp;&nbsp;&nbsp;&nbsp;{note_block}")
+                    if notes:
+                        output.append(f"    Notes:")
+                        for note in notes:
+                            output.append(f"    - {note}")
 
-        return '<br/>'.join(output)
+        return '\n'.join(output)
 
     @override
     def find_issues(self, main_content: BeautifulSoup) -> List[FormattedIssue]:
         """
         Parses the page for all MARC field definitions and creates FormattedIssue objects.
+        Immediately generates PDF for each issue to ensure individual files.
+        Returns empty list since PDFs are already generated.
         """
-        found_issues = []
         field_container = main_content.select_one('div#field-container')
         if not field_container:
+            self._logger.warning(f"No field container found on page: {self.driver.current_url if self._driver_initialized else 'unknown'}")
             return []
 
         field_blocks = field_container.find_all('div', class_='field')
         if not field_blocks:
+            self._logger.warning(f"No field blocks found on page: {self.driver.current_url if self._driver_initialized else 'unknown'}")
             return []
             
-        self._logger.info(f"Found {len(field_blocks)} MARC field definitions on the current page.")
+        self._logger.info(f"Found {len(field_blocks)} MARC field definition(s) on the current page.")
 
         for field_div in field_blocks:
             issue = self._extract_field_content(field_div)
             if issue:
-                found_issues.append(issue)
+                # Use the MARC field number in the filename
+                field_number = getattr(issue, '_marc_field_number', 'unknown')
+                
+                # Skip if we've already processed this field number
+                if field_number in self._processed_fields:
+                    self._logger.warning(f"Skipping duplicate MARC field {field_number}")
+                    continue
+                
+                # Mark as processed
+                self._processed_fields.add(field_number)
+                
+                unique_prefix = f"{self._output_prefix}{field_number}_"
+                
+                # Generate PDF immediately for this single issue with field-specific prefix
+                self._output_handler.generate_report([issue], unique_prefix)
+                self._logger.info(f"Generated PDF for MARC field {field_number}: {issue.title}")
 
-        return found_issues
+        # Return empty list because we've already generated all PDFs
+        # This prevents the parent class from processing issues again in batches
+        return []
 
     def is_page_fully_loaded(self, driver: WebDriver) -> bool:
         return True
