@@ -104,14 +104,7 @@ class KohaDocumentationHandler(SiteHandler):
 
     @override
     def is_url_in_website(self, url: str) -> bool:
-        # only accepts en or pt
-        required_txt = ["/en/", "/pt/"]
-        contains = True
-        for txt in required_txt:
-            if url.find(txt) == -1:
-                contains = False
-                break
-        return contains
+        return "/en/" in url or "/pt/" in url
 
     def is_page_fully_loaded(self, driver: WebDriver) -> bool:
         return True
