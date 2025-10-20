@@ -27,7 +27,7 @@ if __name__ == '__main__':
     parser.add_argument('-d', '--output-dir', help='Folder to save the output PDF files', default=pdf_path_dir,
                         type=str)
     parser.add_argument('-l', '--log-level', help='debug|info|warning|error', default='info', type=str)
-    parser.add_argument('-w', '--website', help='hoha_docs|koha_github_issues|redmine_issues', type=str, required=True)
+    parser.add_argument('-w', '--website', help='koha_docs|koha_github_issues|marc_docs|redmine_issues', type=str, required=True)
     parser.add_argument('--headless', help='Hide chrome webscrapper GUI', action='store_true')
 
     args = parser.parse_args()
