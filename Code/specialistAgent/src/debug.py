@@ -7,7 +7,7 @@ load_dotenv()
 agentNumber = 1
 agent = Agent(agentNumber)
 
-conversation_id = "123-242123-3213213"
+conversation_id = "4123-242123-3213213"
 username = "Peixoto"
 
 # prompt = "Como posso adicionar um novo registo bibiografico sem duplicar?"

@@ -6,6 +6,7 @@
     "topK": 4,
     "targetThreshold": 0.7,
     "minimumThreshold": 0.2,
-    "maxHierarchyLevel": 1
+    "maxHierarchyLevel": 1,
+    "max_chat_history_messages": 5
   }
 }
