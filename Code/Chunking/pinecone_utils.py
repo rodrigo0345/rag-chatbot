@@ -68,7 +68,7 @@ def pinecone_upload(index,file_name,chunks, model=None, debug=True):
         is_duplicate = False
         if query_result['matches']:
             top_match_score = query_result['matches'][0]['score']
-            if top_match_score > 0.999:
+            if top_match_score > 0.990:
                 is_duplicate = True
 
         if is_duplicate:
