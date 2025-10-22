@@ -28,7 +28,7 @@ def sendWebhook(endpoint, content):
         print(f"An error occurred while sending the webhook: {str(e)}")
 
 
-def formatPrompt(contextPrompt, userPrompt, context, userHistory=None):
+def formatPrompt(contextPrompt, userPrompt, context, userHistory):
     # Start building the prompt
     prompt = (
         f"{contextPrompt}\n\n"
@@ -36,8 +36,7 @@ def formatPrompt(contextPrompt, userPrompt, context, userHistory=None):
         f"{userPrompt}\n\n"
     )
 
-    #TODO buscar historico ao redrix
-    if userHistory:
+    if userHistory is not None:
         prompt += "User History:\n"
         for message in userHistory:
             prompt += f"==== Message ====\n"

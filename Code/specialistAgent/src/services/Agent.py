@@ -6,18 +6,24 @@ import os
 import queue
 import threading
 
+import redis
+from langchain_community.chat_message_histories import RedisChatMessageHistory
+
 class Agent:
     def __init__(self, agentNumber):
         load_dotenv()
         PINECONE_API_KEY = os.getenv(f"PINECONE_API_KEY")
-        GEMENI_API_KEY = os.getenv(f"GEMENI_API_KEY")
+        GEMINI_API_KEY = os.getenv(f"GEMINI_API_KEY")
         GATEWAY_URL = os.getenv("GATEWAY_URL", "http://localhost:4000")
+        REDIS_PASSWORD = os.getenv("REDIS_PASSWORD")
+        REDIS_PORT = os.getenv("REDIS_PORT")
+        REDIS_HOST = os.getenv("REDIS_HOST", "localhost")
 
         if not PINECONE_API_KEY:
             raise ValueError(f"Missing environment variable: PINECONE_API_KEY")
 
-        if not GEMENI_API_KEY:
-            raise ValueError(f"Missing environment variable: GEMENI_API_KEY")
+        if not GEMINI_API_KEY:
+            raise ValueError(f"Missing environment variable: GEMINI_API_KEY")
 
         self.globalOrchestratorPartialEndpoint = GATEWAY_URL + "/chat"
         self.groupConfig = loadGroupConfig("Code/specialistAgent/src/config/agentConfig.json", f"Agent_{agentNumber}")
@@ -30,67 +36,84 @@ class Agent:
                                                self.groupConfig["minimumThreshold"],
                                                self.groupConfig["maxHierarchyLevel"])
 
-        self.llmClient = LLMClient(GEMENI_API_KEY)
+        self.llmClient = LLMClient(GEMINI_API_KEY)
 
         self.taskQueue = queue.Queue()
         self.workerThread = threading.Thread(target=self._processQueue, daemon=True)
         self.workerThread.start()
-        
-        
+
+        # Redis client information
+        self.redis_client_info = {'password': REDIS_PASSWORD, 'port': REDIS_PORT, 'host': REDIS_HOST}
+        self.redis_client = redis.Redis(
+            host=self.redis_client_info['host'],
+            port=int(self.redis_client_info['port']),
+            password=self.redis_client_info['password'],
+            decode_responses=True  # Recommended for working with text
+        )
+
+
+    def get_chat_history(self, session_id):
+        print("Retrieving chat-history...")
+        return RedisChatMessageHistory(session_id=session_id, url=f"redis://:{self.redis_client_info['password']}@{self.redis_client_info['host']}:{self.redis_client_info['port']}/0")
+
+
+    def save_chat_history(self, history, prompt, response):
+        history.add_user_message(prompt)
+        history.add_ai_message(response)
+
+
     def _processQueue(self):
         while True:
+            conversation_id, username, prompt = self.taskQueue.get()
+
             try:
-                conversation_id, username,  prompt = self.taskQueue.get()
-                print(f"[Worker] Processing request {conversation_id}-{username}")
-                
-                response = self.submitQuestion(prompt)
-                print(f"[Worker] Response for {conversation_id}-{username}: {response}")
-                
-                sendWebhook(f"{self.globalOrchestratorPartialEndpoint}/{username}/{conversation_id}", {
-                    "message": response,
-                    "role": "bot"
-                })
-                
-            except Exception as error:
-                print(f"[Worker] Error handling request {conversation_id}-{username}: {error}")
-                
-                sendWebhook(f"{self.globalOrchestratorPartialEndpoint}/{username}/{conversation_id}", {
-                    "error": str(error),
-                    "role": "bot"
-                })
-                
-            finally:
-                self.taskQueue.task_done()
-                
-    
+                try:
+                    print(f"[Worker] Processing request {conversation_id}-{username}")
+
+                    response = self.submitQuestion(prompt, conversation_id)
+                    print(f"[Worker] Response for {conversation_id}-{username}: {response}")
+
+                    sendWebhook(f"{self.globalOrchestratorPartialEndpoint}/{username}/{conversation_id}", {
+                        "message": response,
+                        "role": "bot"
+                    })
+
+                except Exception as error:
+                    print(f"[Worker] Error handling request {conversation_id}-{username}: {error}")
+
+                    sendWebhook(f"{self.globalOrchestratorPartialEndpoint}/{username}/{conversation_id}", {
+                        "error": str(error),
+                        "role": "bot"
+                    })
+
+                finally:
+                    self.taskQueue.task_done()
+            except Exception as super_error:
+                print(f"[Worker] Super error handling request {conversation_id}-{username}: {super_error}")
+
+
     def handleRequest(self, conversation_id, username, prompt):
         self.taskQueue.put((conversation_id, username, prompt))
         print(f"Task added to queue for request {conversation_id}-{username}")
-        
-        
-    def submitQuestion(self, prompt):
-        context = self.pineconeHandler.query(prompt)
-        #userInformation = user["personal_info"]
-        #userHistory = user["conversation"]
-        userHistory = ""
 
-        promptWithoutUserHistory = formatPrompt(self.contextPrompt, prompt, context)
+
+    def submitQuestion(self, prompt, conversation_id):
+        context = self.pineconeHandler.query(prompt)
+
+        user_history = self.get_chat_history(conversation_id)
+        print("History:", user_history)
+        chat_history = None  # TODO Retrieve from Redis using the conversation_id
         
-        isValidRequest = self.llmClient.checkIfValidRequest(promptWithoutUserHistory)
-        if not isValidRequest:
-            raise Exception("The prompt received is too long.")
-        
-        promptWithUserHistory = self.checkMaxUserHistory(prompt, context, userHistory)
-        
-        if promptWithUserHistory:
-            finalPrompt = promptWithUserHistory
-        else:
-            finalPrompt = promptWithoutUserHistory
-            
+        finalPrompt = formatPrompt(self.contextPrompt, prompt, context, chat_history)
+
         print(f"\n\n{finalPrompt}\n\n")
         
         response = self.llmClient.generateResponse(finalPrompt)
+
+        self.save_chat_history(user_history, prompt, response)
+
         return response
+
 
     def checkMaxUserHistory(self, prompt, context, userHistory):
         for i in range(len(userHistory) + 1):
@@ -101,4 +124,3 @@ class Agent:
                 return formattedPrompt
 
         return None
-            
