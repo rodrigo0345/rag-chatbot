@@ -7,3 +7,12 @@ services:
         command: redis-server --save 20 1 --loglevel warning --requirepass ${REDIS_PASSWORD}
         volumes:
             - ./History:/data
+
+    frontend:
+        build:
+            context: ./Code/FrontendService
+            dockerfile: Dockerfile
+        restart: always
+        network_mode: 'host'
+        ports:
+          - '${FRONTEND_PORT}:80'
