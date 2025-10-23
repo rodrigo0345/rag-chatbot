@@ -7,9 +7,10 @@ import queue
 import threading
 
 import redis
+import json
 from langchain_community.chat_message_histories import RedisChatMessageHistory
 
-# TODO Try implementing automatic chat-history management, instead of the current manual one
+
 class Agent:
     def __init__(self, agentNumber):
         load_dotenv()
@@ -57,18 +58,26 @@ class Agent:
         return RedisChatMessageHistory(session_id=session_id, url=f"redis://:{self.redis_client_info['password']}@{self.redis_client_info['host']}:{self.redis_client_info['port']}/0")
 
 
-    def save_chat_history(self, history, prompt, response):
+    def save_chat_history(self, history, question, prompt, response, validation):
         response = response.replace("\n", " ")
         response = response.split("Referências", 1)[0]
 
-        history.add_user_message(prompt)
-        history.add_ai_message(response)
+        history.add_user_message(json.dumps({'question': question, 'prompt': prompt}))
+        history.add_ai_message(json.dumps({'response': response, 'validation': validation}))
 
 
     def process_history(self, history):
         max_messages = 2 * self.groupConfig["max_chat_history_messages"]
-        chat_history = history.messages[-max_messages:]
-        chat_history = [{'role': m.__class__.__name__,'text': m.content} for m in chat_history]
+
+        chat_history = []
+        for m in history.messages[-max_messages:]:
+            is_ai_message = m.__class__.__name__.find("AI") != -1
+            message_content = json.loads(m.content)
+            message_text = message_content['response'] if is_ai_message else message_content['question']
+            message_data = {'role': m.__class__.__name__, 'text': message_text}
+
+            chat_history.append(message_data)
+
         return chat_history
 
 
@@ -119,7 +128,9 @@ class Agent:
         
         response = self.llmClient.generateResponse(finalPrompt)
 
-        self.save_chat_history(user_history, prompt, response)
+        validation = -1  # Means it was not provided
+
+        self.save_chat_history(user_history, prompt, finalPrompt, response, validation)
 
         return response
 
