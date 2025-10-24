@@ -23,6 +23,8 @@ services:
             dockerfile: Dockerfile
         restart: always
         network_mode: 'host'
+        volumes:
+          - ./Code/FrontendService/src:/app/src
         ports:
           - '${FRONTEND_PORT}:80'
 
