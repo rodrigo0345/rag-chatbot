@@ -2,8 +2,8 @@ import sys
 import os
 from dotenv import load_dotenv
 from flask import Flask
-from server.routers.index import registerRoutes
-from services.Agent import Agent
+from Code.specialistAgent.src.server.routers.index import registerRoutes
+from Code.specialistAgent.src.services.Agent import Agent
 
 
 def create_app():

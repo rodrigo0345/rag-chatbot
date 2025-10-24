@@ -3,9 +3,9 @@ import queue
 import threading
 import requests
 from dotenv import load_dotenv
-from src.classifiers.AgentClassifier import AgentClassifier
-from src.database.ConversationRepository import ConversationRepository
-from src.models.MessageRequest import MessageRequest
+from Code.globalAgent.src.classifiers.AgentClassifier import AgentClassifier
+from Code.globalAgent.database.ConversationRepository import ConversationRepository
+from Code.globalAgent.src.models.MessageRequest import MessageRequest
 
 
 class GlobalAgentService:

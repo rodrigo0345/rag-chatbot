@@ -2,7 +2,7 @@ from flask import Flask
 from flask_cors import CORS
 from dotenv import load_dotenv
 import os
-from routes.globalAgent import global_agent_bp
+from Code.globalAgent.routes.globalAgent import global_agent_bp
 
 load_dotenv()
 
