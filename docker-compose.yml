@@ -17,6 +17,17 @@ services:
       volumes:
         - ./redmine_history:/data
 
+    frontend:
+        build:
+            context: ./Code/FrontendService
+            dockerfile: Dockerfile
+        restart: always
+        network_mode: 'host'
+        volumes:
+          - ./Code/FrontendService/src:/app/src
+        ports:
+          - '${FRONTEND_PORT}:80'
+
     koha-specialist-agent:
         build:
           context: .
@@ -64,12 +75,3 @@ services:
               - .env
           # restart: unless-stopped
           container_name: global-agent
-
-    # frontend:
-    #     build:
-    #         context: ./Code/FrontendService
-    #         dockerfile: Dockerfile
-    #     restart: always
-    #     network_mode: 'host'
-    #     ports:
-    #       - '${FRONTEND_PORT}:80'
