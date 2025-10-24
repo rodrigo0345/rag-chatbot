@@ -1,4 +1,3 @@
-
 from google import genai
 
 
@@ -9,7 +8,4 @@ class LLMClient:
 
     def generateResponse(self, prompt: str) -> str:
         response = self.client.models.generate_content(model=self.model, contents=prompt)
-        return response.choices[0].message.content
-
-
-
+        return response.text

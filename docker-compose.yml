@@ -62,6 +62,18 @@ services:
             - "3002:3002"
         # restart: unless-stopped
 
+    mongo:
+        image: mongo:latest
+        container_name: database
+        ports:
+            - "27017:27017"
+        healthcheck:
+            test: echo 'db.runCommand("ping").ok' | mongosh --quiet
+            interval: 10s      # Check every 10 seconds
+            timeout: 10s       # Wait up to 10 seconds for the check to complete
+            retries: 5         # Try 5 times before marking as unhealthy
+            start_period: 40s  # Give MongoDB 40 seconds to start up before the first check
+
     global-agent:
           build:
             context: .
@@ -71,7 +83,12 @@ services:
           environment:
               - PORT=5000
               - API_KEY=${GLOBAL_AGENT_GEMINI_API_KEY}
+              - MONGO_URI=${MONGO_URI}
+              - MONGO_DB=${MONGO_DB}
           env_file:
               - .env
           # restart: unless-stopped
           container_name: global-agent
+          depends_on:
+              mongo:
+                  condition: service_healthy
