@@ -7,25 +7,16 @@ def askQuestionToSpecialistAgent(app, prefix, specialistAgent):
     def askQuestion():
         data = request.get_json()
         conversation_id = data.get("conversation_id") #TODO alterar uuid client
-        username = data.get("username") #TODO testar
-        user = data.get("user")
         prompt = data.get("prompt")
 
-        if not conversation_id or not username or not isinstance(user, dict) or not prompt:
+        if not conversation_id  or not prompt:
             print("Missing required fields in the request.")
             return jsonify({
-                "error": "Missing conversationId, username, user or prompt fields."
-            }), 400
-        
-        try:
-            UserModel(**user)
-        except ValidationError as e:
-            print("Invalid user schema:", e)
-            return jsonify({
-                "error": "Invalid user schema."
+                "error": "Missing conversationId or prompt fields."
             }), 400
 
-        specialistAgent.handleRequest(conversation_id, username, user, prompt)
+
+        specialistAgent.handleRequest(conversation_id, prompt)
 
         return jsonify({
             "message": "Request received successfully."

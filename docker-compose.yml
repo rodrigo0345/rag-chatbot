@@ -25,3 +25,17 @@ services:
         network_mode: 'host'
         ports:
           - '${FRONTEND_PORT}:80'
+
+    specialist-agent:
+      build:
+        context: ./Code/specialistAgent
+        dockerfile: Dockerfile
+      environment:
+        - AGENT_NUMBER=1
+        - FLASK_PORT=3001
+        - GEMINI_API_KEY='${GEMINI_API_KEY}'
+      ports:
+        - "3001:3001"
+      volumes:
+        - ./Code/specialistAgent/src/data:/app/src/data
+        - ./Code/specialistAgent/src/config:/app/src/config

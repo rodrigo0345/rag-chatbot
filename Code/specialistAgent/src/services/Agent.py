@@ -83,24 +83,24 @@ class Agent:
 
     def _processQueue(self):
         while True:
-            conversation_id, username, prompt = self.taskQueue.get()
+            conversation_id, prompt = self.taskQueue.get()
 
             try:
                 try:
-                    print(f"[Worker] Processing request {conversation_id}-{username}")
+                    print(f"[Worker] Processing request {conversation_id}")
 
                     response = self.submitQuestion(prompt, conversation_id)
-                    print(f"[Worker] Response for {conversation_id}-{username}: {response}")
+                    print(f"[Worker] Response for {conversation_id}: {response}")
 
-                    sendWebhook(f"{self.globalOrchestratorPartialEndpoint}/{username}/{conversation_id}", {
+                    sendWebhook(f"{self.globalOrchestratorPartialEndpoint}/{conversation_id}", {
                         "message": response,
                         "role": "bot"
                     })
 
                 except Exception as error:
-                    print(f"[Worker] Error handling request {conversation_id}-{username}: {error}")
+                    print(f"[Worker] Error handling request {conversation_id}: {error}")
 
-                    sendWebhook(f"{self.globalOrchestratorPartialEndpoint}/{username}/{conversation_id}", {
+                    sendWebhook(f"{self.globalOrchestratorPartialEndpoint}/{conversation_id}", {
                         "error": str(error),
                         "role": "bot"
                     })
@@ -108,12 +108,12 @@ class Agent:
                 finally:
                     self.taskQueue.task_done()
             except Exception as super_error:
-                print(f"[Worker] Super error handling request {conversation_id}-{username}: {super_error}")
+                print(f"[Worker] Super error handling request {conversation_id}: {super_error}")
 
 
-    def handleRequest(self, conversation_id, username, prompt):
-        self.taskQueue.put((conversation_id, username, prompt))
-        print(f"Task added to queue for request {conversation_id}-{username}")
+    def handleRequest(self, conversation_id, prompt):
+        self.taskQueue.put((conversation_id, prompt))
+        print(f"Task added to queue for request {conversation_id}")
 
 
     def submitQuestion(self, prompt, conversation_id):
