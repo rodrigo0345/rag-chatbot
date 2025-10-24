@@ -5,11 +5,6 @@ from flask import Flask
 from server.routers.index import registerRoutes
 from services.Agent import Agent
 
-load_dotenv()
-
-agentNumber = 1 #todo alterar das variaveis
-agent = Agent(agentNumber)
-
 
 def create_app():
     app = Flask(__name__)
@@ -17,7 +12,7 @@ def create_app():
     # Basic config
     app.config['DEBUG'] = False
     
-    specialistAgent = Agent(groupNumber)
+    specialistAgent = Agent()
 
     # Register routes from external module
     registerRoutes(app, "/api", specialistAgent)
@@ -25,12 +20,10 @@ def create_app():
     return app
 
 if __name__ == '__main__':
-
-    if(sys.argv):
-        groupNumber = int(sys.argv[1])
-
+    load_dotenv()
+    agentNumber = int(os.getenv("AGENT_NUMBER"))
     app = create_app()
-    
+
     # Group1 - Port 3001
     # Group2 - Port 3002 
     # .....
