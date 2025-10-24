@@ -8,5 +8,15 @@
     "minimumThreshold": 0.2,
     "maxHierarchyLevel": 1,
     "max_chat_history_messages": 5
+  },
+  "Agent_2": {
+    "reasoningModel": false,
+    "contextPrompt": "Code/specialistAgent/src/config/contextPrompt_1.txt",
+    "indexName": "redmine",
+    "topK": 4,
+    "targetThreshold": 0.7,
+    "minimumThreshold": 0.2,
+    "maxHierarchyLevel": 1,
+    "max_chat_history_messages": 5
   }
 }
