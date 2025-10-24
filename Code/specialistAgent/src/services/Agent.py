@@ -12,7 +12,7 @@ from langchain_community.chat_message_histories import RedisChatMessageHistory
 
 
 class Agent:
-    def __init__(self, agentNumber):
+    def __init__(self):
         load_dotenv()
         PINECONE_API_KEY = os.getenv(f"PINECONE_API_KEY")
         GEMINI_API_KEY = os.getenv(f"GEMINI_API_KEY")
@@ -20,6 +20,7 @@ class Agent:
         REDIS_PASSWORD = os.getenv("REDIS_PASSWORD")
         REDIS_PORT = os.getenv("REDIS_PORT")
         REDIS_HOST = os.getenv("REDIS_HOST", "localhost")
+        agentNumber = os.getenv("AGENT_NUMBER")
 
         if not PINECONE_API_KEY:
             raise ValueError(f"Missing environment variable: PINECONE_API_KEY")
