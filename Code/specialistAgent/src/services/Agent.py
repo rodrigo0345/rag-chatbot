@@ -10,9 +10,11 @@ import redis
 import json
 from langchain_community.chat_message_histories import RedisChatMessageHistory
 
+import translators
+
 
 class Agent:
-    def __init__(self):
+    def __init__(self, agentNumber):
         load_dotenv()
         PINECONE_API_KEY = os.getenv(f"PINECONE_API_KEY")
         GEMINI_API_KEY = os.getenv(f"GEMINI_API_KEY")
@@ -20,7 +22,6 @@ class Agent:
         REDIS_PASSWORD = os.getenv("REDIS_PASSWORD")
         REDIS_PORT = os.getenv("REDIS_PORT")
         REDIS_HOST = os.getenv("REDIS_HOST", "localhost")
-        agentNumber = os.getenv("AGENT_NUMBER")
 
         if not PINECONE_API_KEY:
             raise ValueError(f"Missing environment variable: PINECONE_API_KEY")
@@ -119,6 +120,8 @@ class Agent:
 
     def submitQuestion(self, prompt, conversation_id):
         context = self.pineconeHandler.query(prompt)
+        eng_prompt = translators.translate_text(prompt, translator="google", from_language="pt", to_language="en")
+        context += self.pineconeHandler.query(eng_prompt)
 
         user_history = self.get_chat_history(conversation_id)
         chat_history = self.process_history(user_history)

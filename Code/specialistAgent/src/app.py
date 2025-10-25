@@ -6,13 +6,13 @@ from Code.specialistAgent.src.server.routers.index import registerRoutes
 from Code.specialistAgent.src.services.Agent import Agent
 
 
-def create_app():
+def create_app(agentNumber):
     app = Flask(__name__)
 
     # Basic config
     app.config['DEBUG'] = False
     
-    specialistAgent = Agent()
+    specialistAgent = Agent(agentNumber)
 
     # Register routes from external module
     registerRoutes(app, "/api", specialistAgent)
@@ -22,7 +22,7 @@ def create_app():
 if __name__ == '__main__':
     load_dotenv()
     agentNumber = int(os.getenv("AGENT_NUMBER"))
-    app = create_app()
+    app = create_app(agentNumber)
 
     # Group1 - Port 3001
     # Group2 - Port 3002 
