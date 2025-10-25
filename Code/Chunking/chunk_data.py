@@ -80,13 +80,13 @@ def main(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(prog='Keep Data-Chunker',
                                      description='This program is used to chunk the documentation present in the --data_path directory. The program should be ran from the root directory (helpdesk-chatbot)',
-                                     epilog='The results of running this code can be seen in the updated --rag_db database')
+                                     epilog='The results of running this code can be seen in the updated --rag_db agentUtils')
 
     parser.add_argument('--chunk_size', help='The final size for each chunk of data', nargs='?', default=200, const=200, type=int)
     parser.add_argument('--chunk_overlap', help='The final overlap size on each chunk of data', nargs='?', default=50, const=50, type=int)
     parser.add_argument('--data_path', help='The path where the data retrieved from', nargs='?', default="./Data", const="./Data", type=str)
-    parser.add_argument('--rag_db', help='The name of the RAG database where the results will be stored', nargs='?', default="koha", const="koha", type=str)
-    parser.add_argument('--clean_db', help='If you want to clean the current data in the rag database before inserting the new one', nargs='?', default='True', const='True', type=str)
+    parser.add_argument('--rag_db', help='The name of the RAG agentUtils where the results will be stored', nargs='?', default="koha", const="koha", type=str)
+    parser.add_argument('--clean_db', help='If you want to clean the current data in the rag agentUtils before inserting the new one', nargs='?', default='True', const='True', type=str)
     parser_args = parser.parse_args()
 
     main(parser_args)

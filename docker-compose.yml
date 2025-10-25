@@ -18,11 +18,13 @@ services:
         - ./redmine_history:/data
 
     frontend:
-        image: keep:frontend
+        build:
+            context: ./Code/FrontendService
+            dockerfile: Dockerfile
         restart: always
         network_mode: 'host'
         volumes:
-          - ./Code/frontend/frontendservice/src:/app/src
+          - ./Code/FrontendService/src:/app/src
         ports:
           - '${FRONTEND_PORT}:80'
 

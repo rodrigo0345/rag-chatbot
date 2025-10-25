@@ -17,6 +17,9 @@ RUN pip install --no-cache-dir -r requirements.txt
 RUN mkdir -p /app/Code/globalAgent
 COPY ./Code/globalAgent/ /app/Code/globalAgent/
 
+RUN mkdir -p /app/Code/agentUtils
+COPY ./Code/agentUtils/ /app/Code/agentUtils/
+
 # Expose port
 EXPOSE 5001
 

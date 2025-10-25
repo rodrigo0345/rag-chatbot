@@ -15,3 +15,7 @@ venv.bak/
 **/node_modules/
 /Code/frontend/frontendservice/node_modules/
 History/dump.rdb
+
+
+mongo_chat_data
+chat_history
