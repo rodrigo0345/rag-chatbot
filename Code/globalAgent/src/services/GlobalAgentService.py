@@ -4,7 +4,7 @@ import threading
 import requests
 from dotenv import load_dotenv
 from Code.globalAgent.src.classifiers.AgentClassifier import AgentClassifier
-from Code.globalAgent.database.ConversationRepository import ConversationRepository
+from Code.agentUtils.ChatRepository import ChatRepository
 from Code.globalAgent.src.models.MessageRequest import MessageRequest
 
 
@@ -13,7 +13,7 @@ class GlobalAgentService:
         load_dotenv()
         self.api_route = os.getenv('API_URL', 'http://localhost:4000/globalresponse')
         self.classifier = AgentClassifier()
-        self.conversation_repo = ConversationRepository()
+        self.chat_db = ChatRepository()
         
         # Create a queue and start a worker thread for congestion control
         self.task_queue = queue.Queue()
@@ -26,7 +26,7 @@ class GlobalAgentService:
         while True:
             try:
                 message_request = self.task_queue.get()
-                print(f"[Worker] Processing request {message_request.conversation_id}")
+                print(f"[Worker] Processing request {message_request.session_id}")
                 
                 self._process_message(message_request)
                 
@@ -39,17 +39,14 @@ class GlobalAgentService:
     def handle_request(self, message_request: MessageRequest):
         """Add request to queue for processing"""
         self.task_queue.put(message_request)
-        print(f"Task added to queue for request {message_request.conversation_id}")
+        print(f"Task added to queue for request {message_request.session_id}")
 
 
     def _process_message(self, message_request: MessageRequest):
         """Process the message classification and routing"""
         try:
             # Check if this is the first message in the conversation
-            is_first_message = not self.conversation_repo.conversation_exists(message_request.conversation_id)
-
-            # Create or update conversation
-            self.conversation_repo.add_message(message_request.conversation_id, message_request.prompt, is_first_message)
+            is_first_message = not self.chat_db.chat_exists(message_request.session_id)
 
             # Classify the message
             print(f"Classifying message")
@@ -60,15 +57,6 @@ class GlobalAgentService:
             print(f"Preparing response data")
             response_data = self._prepare_response_data(message_request, agent, thumbnail, is_first_message)
             print(f"Response data prepared: {response_data}")
-
-            # Update conversation with agent if first message
-            if agent.lower() == "none":
-                # Get agent from existing conversation
-                existing_agent = self.conversation_repo.get_conversation_agent(message_request.conversation_id)
-                response_data["agent"] = existing_agent
-            else:
-                # Change the conversation agent to the new chosen one
-                self.conversation_repo.set_conversation_agent(message_request.conversation_id, agent)
 
             # Send to the API
             print(f"Forwarding response data to API")
@@ -88,7 +76,8 @@ class GlobalAgentService:
     def _prepare_response_data(self, message_request: MessageRequest, agent: str, thumbnail: str, is_first_message: bool):
         """Prepare the response data dictionary"""
         response_data = {
-            "conversation_id": message_request.conversation_id,
+            "session_id": message_request.session_id,
+            "message_id": message_request.message_id,
             "message": message_request.prompt,
             "agent": agent,
         }
@@ -120,7 +109,7 @@ class GlobalAgentService:
             if response.status_code != 200:
                 raise Exception(f"API call failed with status {response.status_code}: {response.text}")
                 
-            print(f"Message routed successfully for conversation {response_data['conversation_id']}")
+            print(f"Message routed successfully for conversation {response_data['session_id']}")
             
         except requests.RequestException as e:
             raise Exception(f"Request to API failed: {str(e)}")

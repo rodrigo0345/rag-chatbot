@@ -12,3 +12,6 @@ ENV/
 env.bak/
 venv.bak/
 **/__pycache__/
+
+mongo_chat_data
+chat_history

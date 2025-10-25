@@ -1,9 +1,9 @@
 from flask import request
 from datetime import datetime
 from Code.specialistAgent.src.server.utils.logger import logger
-from Code.specialistAgent.src.server.routers.ask import askQuestionToSpecialistAgent
+from Code.specialistAgent.src.server.routers.ask import ask_question_to_specialist_agent
 
-def registerRoutes(app, path, specialistAgent):
+def register_routes(app, path, specialist_agent):
     # Optional: Request timing
     @app.before_request
     def before_request():
@@ -17,4 +17,4 @@ def registerRoutes(app, path, specialistAgent):
         return response
 
     # Register specialist agent routes
-    askQuestionToSpecialistAgent(app, f"{path}/ask", specialistAgent)
+    ask_question_to_specialist_agent(app, f"{path}/ask", specialist_agent)

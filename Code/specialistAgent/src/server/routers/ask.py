@@ -2,21 +2,21 @@ from flask import jsonify, request
 from Code.specialistAgent.src.server.models.User import UserModel
 from pydantic import ValidationError
 
-def askQuestionToSpecialistAgent(app, prefix, specialistAgent):
+def ask_question_to_specialist_agent(app, prefix, specialist_agent):
     @app.route(f"{prefix}", methods=["POST"])
-    def askQuestion():
+    def ask_question():
         data = request.get_json()
-        conversation_id = data.get("conversation_id") #TODO alterar uuid client
+        session_id = data.get("session_id")
+        message_id = data.get("message_id")
         prompt = data.get("prompt")
 
-        if not conversation_id  or not prompt:
+        if not session_id or not message_id or not prompt:
             print("Missing required fields in the request.")
             return jsonify({
-                "error": "Missing conversationId or prompt fields."
+                "error": "Missing sessionId, messageId or prompt fields."
             }), 400
 
-
-        specialistAgent.handleRequest(conversation_id, prompt)
+        specialist_agent.handle_request(session_id, message_id, prompt)
 
         return jsonify({
             "message": "Request received successfully."

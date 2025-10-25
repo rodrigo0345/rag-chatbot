@@ -7,13 +7,14 @@ load_dotenv()
 agentNumber = 1
 agent = Agent(agentNumber)
 
-conversation_id = "4123-242123-3213213"
+session_id = "b584eada-43a8-4ece-b947-9ce34cc59e40"
+message_id = "2977aa69-677a-4a43-b6bf-2bec697531d7"
 
 # prompt = "Como posso adicionar um novo registo bibiografico sem duplicar?"
-# agent.handleRequest(conversation_id, prompt)
+# agent.handleRequest(session_id, prompt)
 # time.sleep(100)
 
 while True:
     prompt = input("Qual a sua pergunta? > ")
-    agent.handleRequest(conversation_id, prompt)
+    agent.handle_request(session_id, message_id, prompt)
     time.sleep(20)
