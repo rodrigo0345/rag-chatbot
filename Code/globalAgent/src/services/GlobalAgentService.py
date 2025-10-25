@@ -101,6 +101,15 @@ class GlobalAgentService:
 
     def _forward_to_api(self, response_data: dict):
         """Forward the processed data to the next API"""
+        agent = response_data.get('agent', '').lower()
+        if agent == 'koha':
+            api_url = 'http://localhost:3001/api/ask'
+        elif agent == 'redmine':
+            api_url = 'http://localhost:3002/api/ask'
+        else:
+            # Default or none
+            api_url = self.api_route  # fallback
+
         headers = {'Content-Type': 'application/json'}
         print(f"Forwarding data to API")
         try:
