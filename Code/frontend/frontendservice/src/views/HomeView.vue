@@ -128,9 +128,9 @@ const handleImageError = (event: Event) => {
     <div class="flex items-center justify-between px-4 py-3 bg-chatgpt-surface border-b border-chatgpt-border">
       <div class="flex items-center space-x-3">
         <div class="rounded-md flex items-center justify-center overflow-hidden">
-          <img 
-            src="/src/assets/logo.png" 
-            alt="Keep Solution Chatbot" 
+          <img
+            src="/src/assets/logo.png"
+            alt="Keep Solution Chatbot"
             class="w-full h-full object-cover"
             @error="handleImageError"
           />
@@ -157,7 +157,7 @@ const handleImageError = (event: Event) => {
     </div>
 
     <!-- Messages Container -->
-    <div 
+    <div
       ref="messagesContainer"
       class="flex-1 overflow-y-auto chatgpt-scrollbar px-4 py-6 space-y-6"
     >
@@ -244,11 +244,10 @@ const handleImageError = (event: Event) => {
               :disabled="isProcessing"
             />
           </div>
-            <p>{{isProcessing}}</p>
           <div class="flex items-center space-x-2 p-2">
             <button
               @click="sendMessage"
-              :disabled="isProcessing || !newMessage.trim()"
+              :disabled="!(newMessage.trim().length == 0)"
               class="p-2 bg-chatgpt-accent text-white rounded-lg hover:bg-red-600 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
               title="Send message"
             >

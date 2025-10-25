@@ -1,290 +1,314 @@
 /**
- * ChatService - Handles all chat-related operations following SOLID and DRY principles
- * 
- * Single Responsibility: Manages chat messages and AI responses
- * Open/Closed: Extensible for different AI providers
- * Liskov Substitution: Interface-based design
- * Interface Segregation: Separate concerns for different operations
- * Dependency Inversion: Depends on abstractions, not concretions
+ * Socket.IO client library is required.
+ * You can install it using: npm install socket.io-client
+ * or include it from a CDN:
+ * <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
  */
+import { io, Socket } from 'socket.io-client';
 
+/**
+ * Message - Represents a single chat message
+ */
 export interface Message {
-  id: string
-  content: string
-  role: 'user' | 'assistant'
-  timestamp: Date
-  isTyping?: boolean
-}
-
-export interface ChatResponse {
-  message: Message
-  success: boolean
-  error?: string
-}
-
-export interface AIProvider {
-  generateResponse(userInput: string): Promise<string>
-  isAvailable(): boolean
+  id: string;
+  content: string;
+  role: 'user' | 'assistant';
+  timestamp: Date;
+  isTyping?: boolean;
 }
 
 /**
- * Mock AI Provider - Simulates ChatGPT-like responses
+ * ChatResponse - Represents the result of adding a user message.
+ * Note: The AI response is no longer included here, as it arrives asynchronously.
  */
-export class MockAIProvider implements AIProvider {
-  private readonly responses = [
-    "I'd be happy to help you with that! Could you provide more details?",
-    "That's an interesting question. Let me think about this...",
-    "I understand what you're asking. Here's my perspective:",
-    "Thanks for sharing that with me. Here's what I think:",
-    "That's a great point! Have you considered the following:",
-    "I'm here to assist you. Let me help you work through this:",
-    "That's a thoughtful question. Here's my suggestion:",
-    "I appreciate you bringing this up. Let's explore this together:",
-  ]
-
-  private readonly contextualResponses = {
-    greeting: [
-      "Hello! I'm your AI assistant. How can I help you today?",
-      "Hi there! What can I assist you with?",
-      "Hello! I'm ready to help. What would you like to know?"
-    ],
-    help: [
-      "I'm here to help! What specific assistance do you need?",
-      "I'd be happy to assist you. What can I help you with?",
-      "Let me know what you need help with and I'll do my best to assist."
-    ],
-    thanks: [
-      "You're very welcome! I'm always here to help.",
-      "My pleasure! Feel free to ask if you need anything else.",
-      "Happy to help! Let me know if you have other questions."
-    ],
-    time: [
-      `The current time is ${new Date().toLocaleTimeString()}`,
-      `It's currently ${new Date().toLocaleString()}`,
-      `Right now it's ${new Date().toLocaleTimeString()}`
-    ],
-    weather: [
-      "I don't have access to real-time weather data, but I can help you find weather services or discuss weather-related topics!",
-      "I can't check current weather conditions, but I'm happy to help you with weather-related questions or find you a weather service.",
-      "While I can't access live weather data, I can certainly help you with weather information or connect you with weather services."
-    ]
-  }
-
-  async generateResponse(userInput: string): Promise<string> {
-    // Simulate network delay
-    await new Promise(resolve => setTimeout(resolve, 1000 + Math.random() * 2000))
-    
-    const input = userInput.toLowerCase().trim()
-    
-    // Contextual responses
-    if (this.isGreeting(input)) {
-      return this.getRandomResponse(this.contextualResponses.greeting)
-    }
-    
-    if (this.isHelpRequest(input)) {
-      return this.getRandomResponse(this.contextualResponses.help)
-    }
-    
-    if (this.isThanks(input)) {
-      return this.getRandomResponse(this.contextualResponses.thanks)
-    }
-    
-    if (this.isTimeRequest(input)) {
-      return this.getRandomResponse(this.contextualResponses.time)
-    }
-    
-    if (this.isWeatherRequest(input)) {
-      return this.getRandomResponse(this.contextualResponses.weather)
-    }
-    
-    // Default contextual response
-    return this.getRandomResponse(this.responses)
-  }
-
-  isAvailable(): boolean {
-    return true // Mock is always available
-  }
-
-  private isGreeting(input: string): boolean {
-    const greetings = ['hello', 'hi', 'hey', 'good morning', 'good afternoon', 'good evening']
-    return greetings.some(greeting => input.includes(greeting))
-  }
-
-  private isHelpRequest(input: string): boolean {
-    const helpKeywords = ['help', 'assist', 'support', 'how to', 'can you help']
-    return helpKeywords.some(keyword => input.includes(keyword))
-  }
-
-  private isThanks(input: string): boolean {
-    const thanksKeywords = ['thanks', 'thank you', 'appreciate', 'grateful']
-    return thanksKeywords.some(keyword => input.includes(keyword))
-  }
-
-  private isTimeRequest(input: string): boolean {
-    const timeKeywords = ['time', 'date', 'what time', 'current time']
-    return timeKeywords.some(keyword => input.includes(keyword))
-  }
-
-  private isWeatherRequest(input: string): boolean {
-    const weatherKeywords = ['weather', 'temperature', 'rain', 'sunny', 'cloudy']
-    return weatherKeywords.some(keyword => input.includes(keyword))
-  }
-
-  private getRandomResponse(responses: string[]): string {
-    return responses[Math.floor(Math.random() * responses.length)] || "I'm here to help!"
-  }
+export interface ChatResponse {
+  message?: Message; // The user message that was added
+  success: boolean;
+  error?: string;
 }
 
 /**
- * Chat Service - Main service for managing chat operations
+ * Chat Service - Manages chat operations via Socket.IO
+ *
+ * This service connects to the Socket.IO backend, sends user prompts,
+ * and listens for 'result' and 'error' events to update the chat history.
+ *
+ * It provides callbacks for the UI to subscribe to:
+ * - onMessageAdded: Fired when a new message (user, AI, or system) is added.
+ * - onMessageUpdated: Fired when a message (e.g., a 'typing' indicator) is updated.
+ * - onProcessingStateChanged: Fired when the AI starts or stops "thinking".
+ * - onConnectionStateChanged: Fired on socket connect/disconnect.
  */
 export class ChatService {
-  private messages: Set<Message> = new Set()
-  private aiProvider: AIProvider
-  private isProcessing = false
+  private messages: Message[] = [];
+  private socket: Socket;
+  private isProcessing = false;
+  private conversationId: string | null = null;
+  private socketId: string | null = null;
 
-  constructor(aiProvider: AIProvider = new MockAIProvider()) {
-    this.aiProvider = aiProvider
+  // --- Public Callbacks for UI ---
+  public onMessageAdded: (message: Message) => void = () => {};
+  public onMessageUpdated: (message: Message) => void = () => {};
+  public onProcessingStateChanged: (isProcessing: boolean) => void = () => {};
+  public onConnectionStateChanged: (isConnected: boolean) => void = () => {};
+
+  /**
+   * Initializes the chat service and connects to the Socket.IO server.
+   * @param serverUrl The URL of the Socket.IO server (e.g., 'http://localhost:5001')
+   */
+  constructor(private serverUrl: string = 'http://localhost:5001') {
+    this.socket = io(this.serverUrl);
+    this.initializeSocketListeners();
+    this.initializeChat();
   }
 
   /**
-   * Get all messages
+   * Sets up all Socket.IO event listeners.
    */
-  getMessages(): Set<Message> {
-    return new Set([...this.messages])
-  }
+  private initializeSocketListeners(): void {
+    this.socket.on('connect', () => {
+      this.socketId = this.socket.id;
+      console.log('Connected to server with ID:', this.socketId);
+      this.onConnectionStateChanged(true);
+    });
 
-  /**
-   * Add a user message
-   */
-  async addUserMessage(content: string): Promise<ChatResponse> {
-    if (!content.trim()) {
-      return {
-        message: {} as Message,
-        success: false,
-        error: 'Message content cannot be empty'
+    this.socket.on('disconnect', (reason: string) => {
+      console.log('Disconnected from server:', reason);
+      this.onConnectionStateChanged(false);
+      this.setProcessing(false);
+      // Add a local system message
+      this.addLocalMessage(
+        'You have been disconnected. Please refresh to reconnect.',
+        'assistant'
+      );
+    });
+
+    /**
+     * Handles the 'result' event from the server (successful AI response).
+     */
+    this.socket.on(
+      'result',
+      (data: {
+        message: string;
+        conversationId: string;
+        messageId: string;
+      }) => {
+        console.log('Received result:', data);
+        this.conversationId = data.conversationId;
+        this.setProcessing(false);
+
+        // Find the "typing..." message and replace it with the actual response
+        const lastMessage = this.messages[this.messages.length - 1];
+        if (lastMessage && lastMessage.isTyping) {
+          lastMessage.isTyping = false;
+          lastMessage.content = data.message;
+          lastMessage.timestamp = new Date();
+          // We re-use the ID, so we notify the UI of an update.
+          this.onMessageUpdated(lastMessage);
+        } else {
+          // Fallback: If no typing message was found, just add a new message.
+          this.addLocalMessage(data.message, 'assistant');
+        }
       }
+    );
+
+    /**
+     * Handles the 'error' event from the server.
+     */
+    this.socket.on(
+      'error',
+      (data: {
+        message: string;
+        conversationId: string;
+        messageId: string;
+      }) => {
+        console.error('Received error:', data);
+        this.conversationId = data.conversationId;
+        this.setProcessing(false);
+
+        const errorContent = data.message || 'Sorry, an unknown error occurred.';
+
+        // Find the "typing..." message and replace it with the error
+        const lastMessage = this.messages[this.messages.length - 1];
+        if (lastMessage && lastMessage.isTyping) {
+          lastMessage.isTyping = false;
+          lastMessage.content = errorContent;
+          lastMessage.timestamp = new Date();
+          this.onMessageUpdated(lastMessage);
+        } else {
+          // Fallback: If no typing message was found, just add a new error message.
+          this.addLocalMessage(errorContent, 'assistant');
+        }
+      }
+    );
+
+    /**
+     * Handles the 'disconnected' event from the backend (per your Python code).
+     */
+    this.socket.on('disconnected', (data: { message: string }) => {
+      console.log('Server initiated disconnect:', data.message);
+      this.addLocalMessage(data.message, 'assistant');
+      this.setProcessing(false);
+    });
+  }
+
+  /**
+   * Sets the processing state and notifies listeners.
+   */
+  private setProcessing(state: boolean): void {
+    if (this.isProcessing !== state) {
+      this.isProcessing = state;
+      this.onProcessingStateChanged(this.isProcessing);
     }
-
-    const userMessage: Message = {
-      id: this.generateId(),
-      content: content.trim(),
-      role: 'user',
-      timestamp: new Date()
-    }
-
-    this.messages.add(userMessage)
-
-    // Generate AI response
-    const aiResponse = await this.generateAIResponse(userMessage.content)
-    
-    return {
-      message: userMessage,
-      success: true
-    }
   }
 
   /**
-   * Generate AI response for the latest user message
+   * Adds a welcome message if the chat is empty.
    */
-  async generateAIResponse(userInput: string): Promise<ChatResponse> {
-    if (this.isProcessing) {
-      return {
-        message: {} as Message,
-        success: false,
-        error: 'Already processing a request'
-      }
-    }
-
-    this.isProcessing = true
-
-    try {
-      if (!this.aiProvider.isAvailable()) {
-        throw new Error('AI provider is not available')
-      }
-
-      const aiContent = await this.aiProvider.generateResponse(userInput)
-      
-      const aiMessage: Message = {
-        id: this.generateId(),
-        content: aiContent,
-        role: 'assistant',
-        timestamp: new Date()
-      }
-
-      this.messages.add(aiMessage)
-
-      return {
-        message: aiMessage,
-        success: true
-      }
-    } catch (error) {
-      const errorMessage: Message = {
-        id: this.generateId(),
-        content: 'Sorry, I encountered an error. Please try again.',
-        role: 'assistant',
-        timestamp: new Date()
-      }
-
-      this.messages.add(errorMessage)
-
-      return {
-        message: errorMessage,
-        success: false,
-        error: error instanceof Error ? error.message : 'Unknown error'
-      }
-    } finally {
-      this.isProcessing = false
-    }
-  }
-
-  /**
-   * Clear all messages
-   */
-  clearMessages(): void {
-    this.messages = new Set()
-  }
-
-  /**
-   * Get message count
-   */
-  getMessageCount(): number {
-    return this.messages.size
-  }
-
-  /**
-   * Check if service is processing
-   */
-  isCurrentlyProcessing(): boolean {
-    return this.isProcessing
-  }
-
-  /**
-   * Initialize with welcome message
-   */
-  initialize(): void {
-    if (this.messages.size === 0) {
+  private initializeChat(): void {
+    if (this.messages.length === 0) {
       const welcomeMessage: Message = {
         id: this.generateId(),
         content: "Hello! I'm your AI assistant. How can I help you today?",
         role: 'assistant',
-        timestamp: new Date()
-      }
-      this.messages.add(welcomeMessage)
+        timestamp: new Date(),
+      };
+      this.messages.push(welcomeMessage);
+      // Note: We don't call onMessageAdded here, assuming the UI
+      // will call getMessages() on its own initialization.
     }
   }
 
   /**
-   * Generate unique ID
+   * Adds a message to the chat log locally, without sending to the AI.
+   * Fires the onMessageAdded callback.
+   * @param content The message content.
+   * @param role The role of the sender.
    */
-  private generateId(): string {
-    return `msg_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
+  private addLocalMessage(content: string, role: 'assistant' | 'user'): void {
+    const localMessage: Message = {
+      id: this.generateId(),
+      content,
+      role,
+      timestamp: new Date(),
+    };
+    this.messages.push(localMessage);
+    this.onMessageAdded(localMessage);
+  }
+
+  // --- Public API ---
+
+  /**
+   * Get all messages.
+   * UI should call this on init to populate the chat.
+   */
+  getMessages(): Message[] {
+    return [...this.messages]; // Return a copy
   }
 
   /**
-   * Set AI provider (for dependency injection)
+   * Adds a user message to the chat, sends it to the server,
+   * and adds a "typing" indicator.
+   * @param content The text content from the user.
    */
-  setAIProvider(provider: AIProvider): void {
-    this.aiProvider = provider
+  async addUserMessage(content: string): Promise<ChatResponse> {
+    if (!content.trim()) {
+      return {
+        success: false,
+        error: 'Message content cannot be empty',
+      };
+    }
+
+    if (this.isProcessing) {
+      return {
+        success: false,
+        error: 'Please wait for the previous response to complete.',
+      };
+    }
+
+    if (!this.socket.connected) {
+      return {
+        success: false,
+        error: 'Not connected to the chat server.',
+      };
+    }
+
+    this.setProcessing(true);
+
+    // 1. Add the user's message
+    const userMessage: Message = {
+      id: this.generateId(),
+      content: content.trim(),
+      role: 'user',
+      timestamp: new Date(),
+    };
+    this.messages.push(userMessage);
+    this.onMessageAdded(userMessage);
+
+    // 2. Emit the 'prompt' event to the server.
+    // Based on your backend code, we send an object with a 'prompt' key.
+    try {
+      this.socket.emit('prompt', { prompt: userMessage.content });
+    } catch (error) {
+      this.setProcessing(false);
+      const err = error instanceof Error ? error.message : 'Socket emit error';
+      // Add a local error message
+      this.addLocalMessage(`Error sending message: ${err}`, 'assistant');
+      return { success: false, error: err };
+    }
+
+    // 3. Add a "typing" indicator
+    const typingMessage: Message = {
+      id: this.generateId(),
+      content: '...', // Your UI can replace this with a typing animation
+      role: 'assistant',
+      timestamp: new Date(),
+      isTyping: true,
+    };
+    this.messages.push(typingMessage);
+    this.onMessageAdded(typingMessage);
+
+    return {
+      message: userMessage,
+      success: true,
+    };
+  }
+
+  /**
+   * Clear all messages from the chat.
+   */
+  clearMessages(): void {
+    this.messages = [];
+    // Note: You might want a callback here, e.g., onChatCleared()
+    // For now, we'll just re-add the welcome message.
+    this.initializeChat();
+  }
+
+  /**
+   * Get the total number of messages.
+   */
+  getMessageCount(): number {
+    return this.messages.length;
+  }
+
+  /**
+   * Check if the service is currently waiting for an AI response.
+   */
+  isCurrentlyProcessing(): boolean {
+    return this.isProcessing;
+  }
+
+  /**
+   * Disconnects the socket client.
+   */
+  disconnect(): void {
+    this.socket.disconnect();
+  }
+
+  /**
+   * Generate a simple unique ID for messages.
+   */
+  private generateId(): string {
+    return `msg_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
   }
 }
