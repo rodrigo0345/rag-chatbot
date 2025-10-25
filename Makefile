@@ -3,7 +3,7 @@
 all: frontend globalagent orchestrator specialist
 
 frontend:
-	docker build -t keep:frontend -f ./Code/frontend/frontendservice/Dockerfile .
+	docker build --no-cache -t keep:frontend -f ./Code/frontend/frontendservice/Dockerfile .
 
 globalagent:
 	docker build -t keep:globalagent -f ./Code/globalAgent/Dockerfile .

@@ -9,7 +9,7 @@ WORKDIR /app
 # Copy the package.json and package-lock.json (or yarn.lock) first
 # This takes advantage of Docker's layer caching.
 # 'npm install' will only re-run if these files change.
-COPY Code/frontend/frontendservice/package*.json ./
+COPY Code/frontend/frontendservice/package*.json .
 
 # Install project dependencies
 RUN npm install
@@ -17,7 +17,7 @@ RUN npm install
 # Copy the rest of your project's source code
 # This is technically optional if you always mount a volume,
 # but it's good practice to have the code in the image.
-COPY Code/frontend/frontendservice/ .
+COPY Code/frontend/frontendservice/* .
 
 # Expose the port the Vue dev server runs on.
 # Vite (default for new Vue 3) uses 5173.

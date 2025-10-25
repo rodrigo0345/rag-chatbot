@@ -1,9 +1,3 @@
-/**
- * Socket.IO client library is required.
- * You can install it using: npm install socket.io-client
- * or include it from a CDN:
- * <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
- */
 import { io, Socket } from 'socket.io-client';
 
 /**
@@ -19,7 +13,6 @@ export interface Message {
 
 /**
  * ChatResponse - Represents the result of adding a user message.
- * Note: The AI response is no longer included here, as it arrives asynchronously.
  */
 export interface ChatResponse {
   message?: Message; // The user message that was added
@@ -31,7 +24,7 @@ export interface ChatResponse {
  * Chat Service - Manages chat operations via Socket.IO
  *
  * This service connects to the Socket.IO backend, sends user prompts,
- * and listens for 'result' and 'error' events to update the chat history.
+ * and listens for 'result', 'status_update', and 'error' events.
  *
  * It provides callbacks for the UI to subscribe to:
  * - onMessageAdded: Fired when a new message (user, AI, or system) is added.
@@ -46,18 +39,34 @@ export class ChatService {
   private conversationId: string | null = null;
   private socketId: string | null = null;
 
+  // --- "Thinking" message cycling ---
+  private thinkingMessages = [
+    'Thinking...',
+    'Processing your request...',
+    'Consulting agents...',
+    'Resolving Koha...',
+    'Checking Redmine...',
+    'Almost there...',
+  ];
+  private thinkingInterval: any = null;
+  private currentTypingMessage: Message | null = null;
+  private processingTimeout: any = null; // To handle request timeouts
+
   // --- Public Callbacks for UI ---
   public onMessageAdded: (message: Message) => void = () => {};
   public onMessageUpdated: (message: Message) => void = () => {};
   public onProcessingStateChanged: (isProcessing: boolean) => void = () => {};
   public onConnectionStateChanged: (isConnected: boolean) => void = () => {};
+  public onChatCleared: () => void = () => {};
 
   /**
    * Initializes the chat service and connects to the Socket.IO server.
    * @param serverUrl The URL of the Socket.IO server (e.g., 'http://localhost:5001')
    */
   constructor(private serverUrl: string = 'http://localhost:5001') {
-    this.socket = io(this.serverUrl);
+    this.socket = io(this.serverUrl, {
+      transports: ['websocket', 'polling'],
+    });
     this.initializeSocketListeners();
     this.initializeChat();
   }
@@ -72,14 +81,18 @@ export class ChatService {
       this.onConnectionStateChanged(true);
     });
 
+    this.socket.on('connect_error', (error: any) => {
+      console.error('Socket connection error:', error);
+    });
+
     this.socket.on('disconnect', (reason: string) => {
       console.log('Disconnected from server:', reason);
       this.onConnectionStateChanged(false);
-      this.setProcessing(false);
-      // Add a local system message
+      this.stopProcessing(); // Clear processing state on disconnect
       this.addLocalMessage(
         'You have been disconnected. Please refresh to reconnect.',
-        'assistant'
+        'assistant',
+        true // Add as system message, don't show "AI" bubble
       );
     });
 
@@ -95,22 +108,32 @@ export class ChatService {
       }) => {
         console.log('Received result:', data);
         this.conversationId = data.conversationId;
-        this.setProcessing(false);
+        this.stopProcessing();
 
-        // Find the "typing..." message and replace it with the actual response
-        const lastMessage = this.messages[this.messages.length - 1];
-        if (lastMessage && lastMessage.isTyping) {
-          lastMessage.isTyping = false;
-          lastMessage.content = data.message;
-          lastMessage.timestamp = new Date();
-          // We re-use the ID, so we notify the UI of an update.
-          this.onMessageUpdated(lastMessage);
+        if (this.currentTypingMessage) {
+          this.currentTypingMessage.isTyping = false;
+          this.currentTypingMessage.content = data.message;
+          this.currentTypingMessage.timestamp = new Date();
+          this.onMessageUpdated(this.currentTypingMessage);
+          this.currentTypingMessage = null;
         } else {
-          // Fallback: If no typing message was found, just add a new message.
           this.addLocalMessage(data.message, 'assistant');
         }
       }
     );
+
+    /**
+     * Handles 'status_update' events from the server
+     */
+    this.socket.on('status_update', (data: { message: string }) => {
+      console.log('Received status update:', data);
+      if (this.currentTypingMessage) {
+        this.currentTypingMessage.content = data.message;
+        this.onMessageUpdated(this.currentTypingMessage);
+        // Reset the "thinking" message cycle
+        this.startThinkingCycle(false);
+      }
+    });
 
     /**
      * Handles the 'error' event from the server.
@@ -124,42 +147,101 @@ export class ChatService {
       }) => {
         console.error('Received error:', data);
         this.conversationId = data.conversationId;
-        this.setProcessing(false);
+        this.stopProcessing();
 
         const errorContent = data.message || 'Sorry, an unknown error occurred.';
 
-        // Find the "typing..." message and replace it with the error
-        const lastMessage = this.messages[this.messages.length - 1];
-        if (lastMessage && lastMessage.isTyping) {
-          lastMessage.isTyping = false;
-          lastMessage.content = errorContent;
-          lastMessage.timestamp = new Date();
-          this.onMessageUpdated(lastMessage);
+        if (this.currentTypingMessage) {
+          this.currentTypingMessage.isTyping = false;
+          this.currentTypingMessage.content = errorContent;
+          this.currentTypingMessage.timestamp = new Date();
+          this.onMessageUpdated(this.currentTypingMessage);
+          this.currentTypingMessage = null;
         } else {
-          // Fallback: If no typing message was found, just add a new error message.
           this.addLocalMessage(errorContent, 'assistant');
         }
       }
     );
-
-    /**
-     * Handles the 'disconnected' event from the backend (per your Python code).
-     */
-    this.socket.on('disconnected', (data: { message: string }) => {
-      console.log('Server initiated disconnect:', data.message);
-      this.addLocalMessage(data.message, 'assistant');
-      this.setProcessing(false);
-    });
   }
 
   /**
-   * Sets the processing state and notifies listeners.
+   * Starts the "thinking" process and message cycling.
    */
-  private setProcessing(state: boolean): void {
-    if (this.isProcessing !== state) {
-      this.isProcessing = state;
-      this.onProcessingStateChanged(this.isProcessing);
+  private startProcessing(): void {
+    if (this.isProcessing) return;
+    this.isProcessing = true;
+    this.onProcessingStateChanged(true);
+
+    // 1. Add the initial "typing" message
+    this.currentTypingMessage = {
+      id: this.generateId(),
+      content: this.thinkingMessages[0],
+      role: 'assistant',
+      timestamp: new Date(),
+      isTyping: true,
+    };
+    this.messages.push(this.currentTypingMessage);
+    this.onMessageAdded(this.currentTypingMessage);
+
+    // 2. Start cycling through messages
+    this.startThinkingCycle(true);
+
+    // 3. Start a 20-second timeout
+    clearTimeout(this.processingTimeout);
+    this.processingTimeout = setTimeout(() => {
+      console.warn('Chat request timed out after 20 seconds.');
+      if (!this.isProcessing) return; // Already stopped by a normal response
+
+      this.stopProcessing(); // Stop intervals, set isProcessing to false
+
+      // Update the "typing" message to show an error
+      if (this.currentTypingMessage) {
+        this.currentTypingMessage.isTyping = false;
+        this.currentTypingMessage.content =
+          'Sorry, the server is taking too long to respond. Please try again.';
+        this.currentTypingMessage.timestamp = new Date();
+        this.onMessageUpdated(this.currentTypingMessage);
+        this.currentTypingMessage = null;
+      }
+    }, 20000); // 20 seconds
+  }
+
+  /**
+   * Helper to start/reset the message cycling interval.
+   */
+  private startThinkingCycle(runImmediately: boolean): void {
+    clearInterval(this.thinkingInterval);
+    let index = 1;
+
+    const updateMessage = () => {
+      if (this.currentTypingMessage) {
+        this.currentTypingMessage.content =
+          this.thinkingMessages[index % this.thinkingMessages.length];
+        this.onMessageUpdated(this.currentTypingMessage);
+        index++;
+      }
+    };
+
+    if (runImmediately) {
+      updateMessage();
     }
+
+    this.thinkingInterval = setInterval(updateMessage, 2500); // Cycle every 2.5s
+  }
+
+  /**
+   * Stops the "thinking" process and clears intervals.
+   */
+  private stopProcessing(): void {
+    // Clear the 20-second timeout timer, as we got a response (or error)
+    clearTimeout(this.processingTimeout);
+    this.processingTimeout = null;
+
+    if (!this.isProcessing) return;
+    this.isProcessing = false;
+    this.onProcessingStateChanged(false);
+    clearInterval(this.thinkingInterval);
+    this.thinkingInterval = null;
   }
 
   /**
@@ -167,111 +249,79 @@ export class ChatService {
    */
   private initializeChat(): void {
     if (this.messages.length === 0) {
-      const welcomeMessage: Message = {
-        id: this.generateId(),
-        content: "Hello! I'm your AI assistant. How can I help you today?",
-        role: 'assistant',
-        timestamp: new Date(),
-      };
-      this.messages.push(welcomeMessage);
-      // Note: We don't call onMessageAdded here, assuming the UI
-      // will call getMessages() on its own initialization.
+      this.addLocalMessage(
+        "Hello! I'm your AI assistant. How can I help you today?",
+        'assistant'
+      );
     }
   }
 
   /**
-   * Adds a message to the chat log locally, without sending to the AI.
-   * Fires the onMessageAdded callback.
-   * @param content The message content.
-   * @param role The role of the sender.
+   * Adds a message to the chat log locally.
    */
-  private addLocalMessage(content: string, role: 'assistant' | 'user'): void {
+  private addLocalMessage(
+    content: string,
+    role: 'assistant' | 'user',
+    isSystem = false
+  ): Message {
     const localMessage: Message = {
       id: this.generateId(),
       content,
       role,
       timestamp: new Date(),
+      // Use isTyping as a flag for system messages to not show "AI" bubble
+      isTyping: isSystem,
     };
     this.messages.push(localMessage);
     this.onMessageAdded(localMessage);
+    return localMessage;
   }
 
   // --- Public API ---
 
   /**
    * Get all messages.
-   * UI should call this on init to populate the chat.
    */
   getMessages(): Message[] {
-    return [...this.messages]; // Return a copy
+    return [...this.messages];
   }
 
   /**
-   * Adds a user message to the chat, sends it to the server,
-   * and adds a "typing" indicator.
-   * @param content The text content from the user.
+   * Adds a user message and sends it to the server.
+   * This is no longer async and does not wait for an AI response.
    */
-  async addUserMessage(content: string): Promise<ChatResponse> {
+  addUserMessage(content: string): ChatResponse {
     if (!content.trim()) {
-      return {
-        success: false,
-        error: 'Message content cannot be empty',
-      };
+      return { success: false, error: 'Message content cannot be empty' };
     }
-
     if (this.isProcessing) {
       return {
         success: false,
         error: 'Please wait for the previous response to complete.',
       };
     }
-
     if (!this.socket.connected) {
-      return {
-        success: false,
-        error: 'Not connected to the chat server.',
-      };
+      return { success: false, error: 'Not connected to the chat server.' };
     }
 
-    this.setProcessing(true);
+    // 1. Add the user's message locally
+    const userMessage = this.addLocalMessage(content.trim(), 'user');
 
-    // 1. Add the user's message
-    const userMessage: Message = {
-      id: this.generateId(),
-      content: content.trim(),
-      role: 'user',
-      timestamp: new Date(),
-    };
-    this.messages.push(userMessage);
-    this.onMessageAdded(userMessage);
+    // 2. Start the "processing" state
+    this.startProcessing();
 
-    // 2. Emit the 'prompt' event to the server.
-    // Based on your backend code, we send an object with a 'prompt' key.
+    // 3. Emit the 'prompt' event to the server.
     try {
+      console.log('Emitting prompt event:', { prompt: userMessage.content });
       this.socket.emit('prompt', { prompt: userMessage.content });
     } catch (error) {
-      this.setProcessing(false);
+      this.stopProcessing();
       const err = error instanceof Error ? error.message : 'Socket emit error';
-      // Add a local error message
-      this.addLocalMessage(`Error sending message: ${err}`, 'assistant');
+      this.addLocalMessage(`Error sending message: ${err}`, 'assistant', true);
       return { success: false, error: err };
     }
 
-    // 3. Add a "typing" indicator
-    const typingMessage: Message = {
-      id: this.generateId(),
-      content: '...', // Your UI can replace this with a typing animation
-      role: 'assistant',
-      timestamp: new Date(),
-      isTyping: true,
-    };
-    this.messages.push(typingMessage);
-    this.onMessageAdded(typingMessage);
-
-    return {
-      message: userMessage,
-      success: true,
-    };
+    return { message: userMessage, success: true };
   }
 
   /**
@@ -279,8 +329,7 @@ export class ChatService {
    */
   clearMessages(): void {
     this.messages = [];
-    // Note: You might want a callback here, e.g., onChatCleared()
-    // For now, we'll just re-add the welcome message.
+    this.onChatCleared();
     this.initializeChat();
   }
 

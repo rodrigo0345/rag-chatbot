@@ -1,15 +1,17 @@
 import uuid
-from concurrent.futures.thread import ThreadPoolExecutor
-from enum import EnumType
-from typing import Tuple
-
-import requests
-from threading import RLock
+from concurrent.futures import ThreadPoolExecutor  # Standard import
 from enum import Enum
+from typing import Tuple, Optional, Dict
+from time import sleep
+import requests
+from threading import RLock, Event  # Import Event
+import logging
+
+log = logging.getLogger(__name__)
 
 class Singleton(type):
     _instances = {}
-    _lock = RLock()  # Added a lock for thread-safe singleton instantiation
+    _lock = RLock()
 
     def __call__(cls, *args, **kwargs):
         with cls._lock:
@@ -17,108 +19,161 @@ class Singleton(type):
                 cls._instances[cls] = super(Singleton, cls).__call__(*args, **kwargs)
         return cls._instances[cls]
 
+
 class WaitingStage(Enum):
     WAITING_GLOBAL = 1
     WAITING_SPECIALIZED = 2
     READY = 3
+    FAILED = 4
+
+
+class _SessionState:
+    def __init__(self, original_prompt: str):
+        self.stage: WaitingStage = WaitingStage.WAITING_GLOBAL
+        self.prompt: str = original_prompt
+        self.completion_event: Event = Event()  # Used for efficient waiting
+        self.result: Optional[Tuple[str, str, str]] = None
+        self.error: Optional[Exception] = None
+
 
 class Orchestrator(metaclass=Singleton):
 
     def __init__(self, global_agent_url: str, koha_agent_url: str, redmine_agent_url: str, db_connection_string: str):
-        self.waiting_queue = set()
-
-        self.waiting_lock = RLock()
-        self.waiting: dict[str, WaitingStage] = {}
-
-        self.ready_stage_lock = RLock()
-        self.ready_stage: dict[str, Tuple[str, str, str]] = {}
+        # This lock protects the self.sessions dictionary itself (add/remove)
+        self.sessions_lock = RLock()
+        self.sessions: Dict[str, _SessionState] = {}
 
         self.global_agent_url = global_agent_url
         self.koha_agent_url = koha_agent_url
         self.redmine_agent_url = redmine_agent_url
-        self.connection_string = db_connection_string
+        self.connection_string = db_connection_string  # Note: This is unused in the provided code
 
         self.thread_pool = ThreadPoolExecutor(max_workers=10)
+        self.timeout = 10  # seconds
 
-    def ask_system(self, sessionId: str, prompt: str, messageId: str) -> Tuple[str, str, str]:
-        waiting_id = uuid.uuid4().hex
-        self.waiting_queue.add(waiting_id)
+    def ask_system(self, sessionId: str, prompt: str) -> Tuple[str, str, str]:
+        """
+        Asks the system a question. This method blocks until a response is ready.
+        Note: The 'messageId' parameter was removed as it was unused.
+        """
 
-        with self.waiting_lock:
-            # check if sessionId is already in waiting
-            if sessionId in self.waiting:
+        # 1. Create and store the session state
+        session_state = _SessionState(original_prompt=prompt)
+        with self.sessions_lock:
+            if sessionId in self.sessions:
                 raise RuntimeError(f"Session {sessionId} is already in waiting.")
+            self.sessions[sessionId] = session_state
 
-            self.waiting[sessionId] = WaitingStage.WAITING_GLOBAL
+        try:
+            # 2. Submit the first task
+            self.thread_pool.submit(self._ask_global_agent, sessionId, session_state)
 
-        self.thread_pool.submit(self._ask_global_agent, prompt, sessionId)
-        # wait for ready or deleted state, if deleted return error
+            # 3. Wait efficiently for the task to complete (or fail)
+            # This replaces the 'while True: sleep(0.1)' loop
+            session_state.completion_event.wait()
 
-        while True:
-            with self.waiting_lock:
-                if sessionId not in self.waiting:
-                    raise RuntimeError(f"Session {sessionId} has been removed from waiting.")
+            # 4. Once woken up, check for errors
+            if session_state.error:
+                raise session_state.error  # Re-raise the exception from the worker thread
 
-                stage = self.waiting[sessionId]
+            # 5. Return the result
+            if session_state.stage == WaitingStage.READY and session_state.result:
+                return session_state.result
+            else:
+                # This should not happen if logic is correct
+                raise RuntimeError(f"Session {sessionId} ended in an unexpected state.")
 
-            if stage == WaitingStage.READY:
-                if sessionId in self.ready_stage:
-                    with self.ready_stage_lock:
-                        result = self.ready_stage[sessionId]
-                        del self.ready_stage[sessionId]
-                    with self.waiting_lock:
-                        del self.waiting[sessionId]
-                    return result
+        finally:
+            # 6. Always clean up the session
+            with self.sessions_lock:
+                if sessionId in self.sessions:
+                    del self.sessions[sessionId]
 
-    def _ask_global_agent(self, prompt, sessionId):
-        response = requests.post(self.global_agent_url, json={"prompt": prompt, "sessionId": sessionId})
-        if response.status_code != 200:
-            with self.waiting_lock:
-                if sessionId in self.waiting:
-                    del self.waiting[sessionId]
-            raise RuntimeError(f"Global agent request failed with status {response.status_code}: {response.text}")
+    def _safe_session_get(self, sessionId: str) -> Optional[_SessionState]:
+        """Helper to safely get a session."""
+        with self.sessions_lock:
+            return self.sessions.get(sessionId)
+
+    def _fail_session(self, session_state: _SessionState, error: Exception):
+        """Helper to mark a session as failed and notify the waiting thread."""
+        session_state.stage = WaitingStage.FAILED
+        session_state.error = error
+        session_state.completion_event.set()  # Wake up the waiting ask_system thread
+
+    def _ask_global_agent(self, sessionId: str, session_state: _SessionState):
+        try:
+            log.info(f"Asking global agent for session {sessionId}...")
+            response = requests.post(
+                self.global_agent_url,
+                json={"prompt": session_state.prompt, "sessionId": sessionId},
+                timeout=self.timeout
+            )
+
+            if response.status_code != 200:
+                raise RuntimeError(f"Global agent request failed with status {response.status_code}: {response.text}")
+
+            # If successful, we just wait for the callback to global_agent_reply
+            # No state change here yet
+
+        except Exception as e:
+            # If any error occurs (timeout, connection error, etc.)
+            log.info(f"Error in _ask_global_agent for {sessionId}: {e}")
+            self._fail_session(session_state, e)
 
     def global_agent_reply(self, sessionId: str, agent: str, prompt: str):
-        with self.waiting_lock:
-            if sessionId not in self.waiting:
-                raise RuntimeError(f"Session {sessionId} is not in waiting.")
+        session_state = self._safe_session_get(sessionId)
+        if not session_state:
+            log.warning(f"WARN: Received global_agent_reply for unknown/completed session: {sessionId}")
+            return
 
-            self.waiting[sessionId] = WaitingStage.WAITING_SPECIALIZED
+        log.info(f"Global agent replied, forwarding to specialized agent: {agent}")
+        session_state.stage = WaitingStage.WAITING_SPECIALIZED
+        session_state.prompt = prompt  # Update prompt for the specialized agent
 
-        self.thread_pool.submit(self._ask_specialized_agent, prompt, sessionId, agent)
+        self.thread_pool.submit(self._ask_specialized_agent, sessionId, session_state, agent)
 
-    def _ask_specialized_agent(self, prompt, sessionId, agent: str):
-        agent_url = None
-        if agent.lower() == "koha":
-            agent_url = self.koha_agent_url
-        elif agent.lower() == "redmine":
-            agent_url = self.redmine_agent_url
-        else:
-            raise RuntimeError(f"Unknown specialized agent: {agent}")
+    def _ask_specialized_agent(self, sessionId: str, session_state: _SessionState, agent: str):
+        try:
+            log.info(f"Asking specialized agent: {agent}")
+            agent_url = None
+            if agent.lower() == "koha":
+                agent_url = self.koha_agent_url
+            elif agent.lower() == "redmine":
+                agent_url = self.redmine_agent_url
+            else:
+                raise RuntimeError(f"Unknown specialized agent: {agent}")
 
-        response = requests.post(agent_url, json={"prompt": prompt, "sessionId": sessionId})
+            response = requests.post(
+                agent_url,
+                json={"prompt": session_state.prompt, "sessionId": sessionId},
+                timeout=self.timeout  # Added timeout for consistency
+            )
 
-        if response.status_code != 200:
-            with self.waiting_lock:
-                if sessionId in self.waiting:
-                    del self.waiting[sessionId]
-            raise RuntimeError(f"Specialized agent request failed with status {response.status_code}: {response.text}")
+            if response.status_code != 200:
+                raise RuntimeError(
+                    f"Specialized agent request failed with status {response.status_code}: {response.text}")
 
-        with self.waiting_lock:
-            self.waiting[sessionId] = WaitingStage.WAITING_SPECIALIZED
+            # If successful, we wait for the callback to specialized_agent_reply
+            # The redundant state change was removed.
+
+        except Exception as e:
+            log.error(f"Error in _ask_specialized_agent for {sessionId}: {e}")
+            self._fail_session(session_state, e)
 
     def specialized_agent_reply(self, sessionId: str, messageId: str, response: str):
-        with self.waiting_lock:
-            if sessionId not in self.waiting:
-                raise RuntimeError(f"Session {sessionId} is not in waiting.")
+        session_state = self._safe_session_get(sessionId)
+        if not session_state:
+            log.warning(f"WARN: Received specialized_agent_reply for unknown/completed session: {sessionId}")
+            return
 
-            self.waiting[sessionId] = WaitingStage.READY
-
-        with self.ready_stage_lock:
-            self.ready_stage[sessionId] = (sessionId, messageId, response)
+        log.info(f"Specialized agent replied, marking session as ready: {sessionId}")
+        session_state.stage = WaitingStage.READY
+        session_state.result = (sessionId, messageId, response)
+        session_state.completion_event.set()  # Wake up the waiting ask_system thread!
 
     @staticmethod
     def get():
+        # This implementation is fine, assuming you initialize with Orchestrator(...) first
         instance = Singleton._instances.get(Orchestrator)
         if instance is None:
             raise RuntimeError("Orchestrator has not been initialized. "

@@ -18,13 +18,11 @@ services:
         - ./redmine_history:/data
 
     frontend:
-        build:
-            context: ./Code/FrontendService
-            dockerfile: Dockerfile
+        image: keep:frontend
         restart: always
         network_mode: 'host'
         volumes:
-          - ./Code/FrontendService/src:/app/src
+          - ./Code/frontend/frontendservice:/app
         ports:
           - '${FRONTEND_PORT}:80'
 
@@ -77,6 +75,7 @@ services:
           environment:
               - PORT=5010
               - API_KEY=${GLOBAL_AGENT_GEMINI_API_KEY}
+              - API_URL=http://localhost:5001
               - MONGO_URI=${MONGO_URI}
               - MONGO_DB=${MONGO_DB}
           env_file:

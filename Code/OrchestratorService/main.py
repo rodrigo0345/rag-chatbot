@@ -1,43 +1,40 @@
+import eventlet
+eventlet.monkey_patch()
+
 from flask import Flask, request
 from flask_cors import CORS
 from dotenv import load_dotenv
 import os
 from flask_socketio import SocketIO
 import logging
+import sys
 
 from .src.orchestrator import Orchestrator
-
+from .src.websockets import init_routes
 
 load_dotenv()
+
 
 app = Flask(__name__)
 CORS(app, cors_allowed_origins="*")
 
-logging.basicConfig(level=logging.DEBUG, format='[%(asctime)s] %(levelname)s in %(module)s: %(message)s')
-logger = logging.getLogger(__name__)
+logging.basicConfig(level=logging.DEBUG, format='[%(asctime)s] %(levelname)s in %(module)s: %(message)s',
+                    handlers=[logging.StreamHandler(sys.stdout)])
+log = logging.getLogger(__name__)
 
-socketio = SocketIO(app, logger=True, engineio_logger=True, cors_allowed_origins="*")
-
-@app.before_request
-def log_request_info():
-    logger.info(f"➡️  {request.method} {request.path}")
-    logger.debug(f"Headers: {dict(request.headers)}")
-    if request.is_json:
-        logger.debug(f"JSON body: {request.get_json()}")
-    else:
-        logger.debug(f"Form data: {request.form}")
-
-@app.after_request
-def log_response_info(response):
-    logger.info(f"⬅️  {response.status_code} {request.method} {request.path}")
-    return response
-
+socketio = SocketIO(app, cors_allowed_origins="*")
 
 if __name__ == '__main__':
-    import eventlet
     import eventlet.wsgi
 
+    init_routes(app, socketio, log)
+
     print("Starting Orchestrator Service...")
+    print("Registered routes:")
+    for rule in app.url_map.iter_rules():
+        print(f"  {rule.rule} -> {rule.endpoint}")
+    print()
+
     orchestrator_init = Orchestrator(
         global_agent_url=os.getenv("GLOBAL_AGENT_URL"),
         koha_agent_url=os.getenv("KOHA_AGENT_URL"),
@@ -45,8 +42,7 @@ if __name__ == '__main__':
         db_connection_string=os.getenv("DB_CONNECTION_STRING"),
     )
 
-    port = int(os.getenv('PORT', 5000))
+    port = int(os.getenv('PORT', 5001))
     print(f"Starting Orchestrator Service on port: {port}")
 
-    socketio.init_app(app, cors_allowed_origins="*")
-    socketio.run(app, host="0.0.0.0", port=port, debug=True)
+    socketio.run(app, host="0.0.0.0", port=port, debug=False)
