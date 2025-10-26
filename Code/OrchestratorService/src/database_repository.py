@@ -93,10 +93,7 @@ class DatabaseRepository:
                 "median": None
             }
 
-        # Extract just the numbers into a flat list
         evaluations = [item['evaluation'] for item in results]
-
-        # Get the count
         count = len(evaluations)
 
         try:

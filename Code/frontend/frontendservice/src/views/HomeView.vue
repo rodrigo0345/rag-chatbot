@@ -178,66 +178,48 @@ const handleImageError = (event: Event) => {
 </script>
 
 <template>
-  <div class="flex flex-col h-screen bg-chatgpt-bg">
+  <div class="flex flex-col h-screen bg-gray-50">
     <div
-      class="flex items-center justify-between px-4 py-3 bg-chatgpt-surface border-b border-chatgpt-border"
+      class="flex items-center justify-between px-4 py-3 bg-white border-b border-chatgpt-border shadow-md"
     >
-      <div class="flex items-center space-x-3">
-        <div>
-          <h1 class="text-lg font-semibold text-chatgpt-text">
-            Keep Solution Chatbot
-          </h1>
-          <p class="text-sm text-chatgpt-text-secondary flex items-center space-x-2">
-            <span>
-              <span
-                v-if="isConnected"
-                class="inline-block w-2 h-2 bg-green-500 rounded-full mr-1.5"
-              ></span>
-              <span
-                v-if="!isConnected"
-                class="inline-block w-2 h-2 bg-red-500 rounded-full mr-1.5"
-              ></span>
-              <span v-if="isProcessing">Processing...</span>
-              <span v-else-if="isConnected">Online</span>
-              <span v-else>Disconnected</span>
-            </span>
+      <div class="flex items-center justify-between max-w-6xl w-full mx-auto">
+        <div class="flex items-center space-x-3">
+          <div>
+            <h1 class="text-lg font-semibold text-chatgpt-text">
+              Keep Solution Chatbot
+            </h1>
+            <p class="text-sm text-chatgpt-text-secondary flex items-center space-x-2">
+              <span>
+                <span
+                  v-if="isConnected"
+                  class="inline-block w-2 h-2 bg-green-500 rounded-full mr-1.5"
+                ></span>
+                <span
+                  v-if="!isConnected"
+                  class="inline-block w-2 h-2 bg-red-500 rounded-full mr-1.5"
+                ></span>
+                <span v-if="isProcessing">Processing...</span>
+                <span v-else-if="isConnected">Online</span>
+                <span v-else>Disconnected</span>
+              </span>
 
-            <span v-if="statsCount > 0" class="flex items-center space-x-1">
-              <span class="text-gray-400">|</span>
-              <svg class="w-4 h-4 text-yellow-400" viewBox="0 0 20 20" fill="currentColor">
-                <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
-              </svg>
-              <span :title="`Median Rating: ${statsMedian}`">{{ statsMedian?.toFixed(1) ?? 'N/A' }}</span>
-              <span class="text-gray-400" :title="`${statsCount} total ratings`">({{ statsCount }})</span>
-            </span>
-          </p>
-          </div>
+              <span v-if="statsCount > 0" class="flex items-center space-x-1">
+                <span class="text-gray-400">|</span>
+                <svg class="w-4 h-4 text-yellow-400" viewBox="0 0 20 20" fill="currentColor">
+                  <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
+                </svg>
+                <span :title="`Median Rating: ${statsMedian}`">{{ statsMedian?.toFixed(1) ?? 'N/A' }}</span>
+                <span class="text-gray-400" :title="`${statsCount} total ratings`">({{ statsCount }})</span>
+              </span>
+            </p>
+            </div>
+        </div>
       </div>
-      <button
-        @click="clearChat"
-        title="Clear chat"
-        class="p-2 rounded-md text-chatgpt-text-secondary hover:bg-chatgpt-border hover:text-chatgpt-text"
-      >
-        <svg
-          class="w-4 h-4"
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-          xmlns="http://www.w3.org/2000/svg"
-        >
-          <path
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            stroke-width="2"
-            d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-          ></path>
-        </svg>
-      </button>
     </div>
 
     <div
       ref="messagesContainer"
-      class="flex-1 overflow-y-auto chatgpt-scrollbar px-4 py-6 space-y-6"
+      class="flex-1 overflow-y-auto chatgpt-scrollbar px-4 py-6 space-y-6 max-w-6xl w-full mx-auto"
     >
       <div
         v-for="message in messages"
@@ -245,13 +227,13 @@ const handleImageError = (event: Event) => {
         class="flex flex-col group"
       >
         <div v-if="message.role === 'user'" class="flex justify-end mb-2">
-          <div class="flex items-start max-w-3xl">
+          <div class="flex items-start">
             <div class="flex-1">
               <div
-                class="bg-chatgpt-user rounded-2xl rounded-br-md px-4 py-3 ml-12"
+                class="bg-blue-600 rounded-2xl rounded-br-md px-4 py-3 ml-12"
               >
                 <p
-                  class="text-chatgpt-text text-sm leading-relaxed whitespace-pre-wrap"
+                  class="text-white text-sm leading-relaxed whitespace-pre-wrap"
                 >
                   {{ message.content }}
                 </p>
@@ -283,7 +265,7 @@ const handleImageError = (event: Event) => {
 
           <div
             v-else-if="!message.isTyping"
-            class="flex items-start space-x-3 max-w-3xl"
+            class="flex items-start space-x-3"
           >
             <div
               class="w-8 h-8 bg-chatgpt-accent rounded-full flex items-center justify-center flex-shrink-0 mt-1"
@@ -292,7 +274,7 @@ const handleImageError = (event: Event) => {
             </div>
             <div class="flex-1">
               <div
-                class="bg-chatgpt-assistant rounded-2xl rounded-bl-md px-4 py-3 mr-12"
+                class="bg-white rounded-2xl rounded-bl-md px-4 py-3 mr-12"
               >
                 <p
                   class="text-chatgpt-text text-sm leading-relaxed whitespace-pre-wrap"
@@ -330,7 +312,7 @@ const handleImageError = (event: Event) => {
                   </button>
                   <div
                     v-if="openContexts.has(message.id)"
-                    class="mt-2 p-3 bg-chatgpt-bg rounded-lg overflow-x-auto chatgpt-scrollbar"
+                    class="mt-2 p-3 bg-gray-100 rounded-lg overflow-x-auto chatgpt-scrollbar"
                   >
                     <p
                       class="text-xs text-chatgpt-text/80 whitespace-pre-wrap"
@@ -387,7 +369,7 @@ const handleImageError = (event: Event) => {
 
           <div
             v-else-if="message.isTyping && isProcessing"
-            class="flex items-start space-x-3 max-w-3xl"
+            class="flex items-start space-x-3"
           >
             <div
               class="w-8 h-8 bg-chatgpt-accent rounded-full flex items-center justify-center flex-shrink-0 mt-1"
@@ -396,7 +378,7 @@ const handleImageError = (event: Event) => {
             </div>
             <div class="flex-1">
               <div
-                class="bg-chatgpt-assistant rounded-2xl rounded-bl-md px-4 py-3 mr-12 min-w-[100px]"
+                class="bg-white rounded-2xl rounded-bl-md px-4 py-3 mr-12 min-w-[100px]"
               >
                 <div class="flex items-center space-x-2">
                   <p
@@ -415,9 +397,9 @@ const handleImageError = (event: Event) => {
       </div>
     </div>
 
-    <div class="border-t border-chatgpt-border bg-chatgpt-surface p-4">
+    <div class="border-t border-gray-200 bg-white p-4 shadow-[0_-2px_10px_rgba(0,0,0,0.04)]">
       <div
-        class="flex items-end space-x-3 bg-chatgpt-bg rounded-xl p-2 border border-chatgpt-border focus-within:border-chatgpt-accent-secondary"
+        class="flex items-end space-x-3 max-w-6xl w-full mx-auto"
       >
         <textarea
           ref="textareaRef"
@@ -426,17 +408,17 @@ const handleImageError = (event: Event) => {
           @input="adjustTextareaHeight"
           rows="1"
           placeholder="Type your message..."
-          class="flex-1 bg-transparent text-sm text-chatgpt-text placeholder-chatgpt-text-secondary resize-none outline-none focus:ring-0 chatgpt-scrollbar"
+          class="flex-1 p-2.5 bg-white border border-gray-300 rounded-lg shadow-sm text-sm text-chatgpt-text placeholder-chatgpt-text-secondary resize-none chatgpt-scrollbar focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
           style="min-height: 24px; max-height: 128px; line-height: 1.5rem"
         ></textarea>
         <button
           @click="sendMessage"
           :disabled="isProcessing || !newMessage.trim() || !isConnected"
-          class="p-2 rounded-md transition-colors"
+          class="w-10 h-10 flex-shrink-0 flex items-center justify-center rounded-full transition-colors"
           :class="{
-            'bg-chatgpt-accent text-white':
+            'bg-blue-600 text-white hover:bg-blue-700':
               newMessage.trim() && !isProcessing && isConnected,
-            'bg-chatgpt-border text-chatgpt-text-secondary cursor-not-allowed':
+            'bg-gray-200 text-gray-400 cursor-not-allowed':
               !newMessage.trim() || isProcessing || !isConnected,
           }"
         >
@@ -448,22 +430,22 @@ const handleImageError = (event: Event) => {
             xmlns="http://www.w3.org/2000/svg"
           >
             <path
+              v-if="!isProcessing"
               stroke-linecap="round"
               stroke-linejoin="round"
               stroke-width="2"
-              d="M5 13l4 4L19 7"
-              v-if="isProcessing"
+              d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"
             ></path>
             <path
+              v-if="isProcessing"
               stroke-linecap="round"
               stroke-linejoin="round"
               stroke-width="2"
-              d="M5 10l7-7m0 0l7 7m-7-7v18"
-              v-else
+              d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9H4V4m.582 8.582l15.356 2M4.582 15H4v5h5M4.582 15l15.356-2m-15.356-2H20v-5h-5"
             ></path>
           </svg>
         </button>
       </div>
     </div>
-  </div>
+    </div>
 </template>

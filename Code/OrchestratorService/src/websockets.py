@@ -2,11 +2,8 @@ import uuid
 import logging
 from flask import request, Flask
 from flask_socketio import SocketIO, emit
-
 from Code.OrchestratorService.src.database_repository import DatabaseRepository
 from Code.OrchestratorService.src.orchestrator import Orchestrator # Kept this dependency
-
-
 
 def init_routes(app: Flask, socketio: SocketIO, log: logging.Logger):
 
@@ -31,6 +28,11 @@ def init_routes(app: Flask, socketio: SocketIO, log: logging.Logger):
             sessionId = body.get('session_id')
             messageId = body.get('message_id')
             evaluation = body.get('evaluation')
+
+            if 0 > evaluation > 5:
+                log.warning(f"  - Invalid evaluation value: {evaluation}")
+                return {"status": "Error: Evaluation must be between 0 and 5"}, 400
+
             log.info(f"  - SessionID: {sessionId}, MessageID: {messageId}, Evaluation: {evaluation}/5")
 
             database_repo.update_evaluation(sessionId, messageId, evaluation)
