@@ -1,7 +1,7 @@
 import uuid
 from concurrent.futures import ThreadPoolExecutor  # Standard import
 from enum import Enum
-from typing import Tuple, Optional, Dict
+from typing import Tuple, Optional, Dict, Callable
 from time import sleep
 import requests
 from threading import RLock, Event  # Import Event
@@ -28,14 +28,15 @@ class WaitingStage(Enum):
 
 
 class _SessionState:
-    def __init__(self, original_prompt: str, message_id: str):
+    def __init__(self, original_prompt: str, message_id: str,
+                 progress_callback: Optional[Callable[[WaitingStage, str], None]] = None):
         self.stage: WaitingStage = WaitingStage.WAITING_GLOBAL
         self.prompt: str = original_prompt
-        self.message_id: str = message_id  # Store the original message_id
-        self.completion_event: Event = Event()  # Used for efficient waiting
+        self.message_id: str = message_id
+        self.completion_event: Event = Event()
         self.result: Optional[Tuple[str, str, str]] = None
         self.error: Optional[Exception] = None
-
+        self.progress_callback: Optional[Callable[[WaitingStage, str], None]] = progress_callback
 
 class Orchestrator(metaclass=Singleton):
 
@@ -52,42 +53,48 @@ class Orchestrator(metaclass=Singleton):
 
         self.thread_pool = ThreadPoolExecutor(max_workers=10)
         self.timeout = 10000  # seconds
+        self.session_timeout = 60.0 # seconds
 
-    def ask_system(self, sessionId: str, prompt: str) -> Tuple[str, str, str]:
-        """
-        Asks the system a question. This method blocks until a response is ready.
-        Returns (sessionId, messageId, response) upon success.
-        """
+    def ask_system(self, sessionId: str, prompt: str,
+                   progress_callback: Optional[Callable[[WaitingStage, str], None]] = None) -> Tuple[str, str, str]:
 
-        # 1. Create message_id and session state
         message_id = str(uuid.uuid4())
-        session_state = _SessionState(original_prompt=prompt, message_id=message_id)
+        session_state = _SessionState(
+            original_prompt=prompt,
+            message_id=message_id,
+            progress_callback=progress_callback)
 
         with self.sessions_lock:
             if sessionId in self.sessions:
                 raise RuntimeError(f"Session {sessionId} is already in waiting.")
             self.sessions[sessionId] = session_state
 
+        if session_state.progress_callback:
+            try:
+                session_state.progress_callback(session_state.stage, "Request received, queueing for global agent...")
+            except Exception as e:
+                log.error(f"Error in initial progress_callback for {sessionId}: {e}")
+
         try:
-            # 2. Submit the first task (message_id is now in session_state)
             self.thread_pool.submit(self._ask_global_agent, sessionId, session_state)
+            completed_in_time = session_state.completion_event.wait(timeout=self.session_timeout)
 
-            # 3. Wait efficiently for the task to complete (or fail)
-            session_state.completion_event.wait()
+            if not completed_in_time:
+                timeout_error = TimeoutError(f"Request processing exceeded {self.session_timeout} seconds.")
+                session_state.stage = WaitingStage.FAILED
+                session_state.error = timeout_error
+                log.warning(f"Session {sessionId} timed out.")
+                raise timeout_error
 
-            # 4. Once woken up, check for errors
             if session_state.error:
-                raise session_state.error  # Re-raise the exception from the worker thread
+                raise session_state.error
 
-            # 5. Return the result
             if session_state.stage == WaitingStage.READY and session_state.result:
                 return session_state.result
             else:
-                # This should not happen if logic is correct
                 raise RuntimeError(f"Session {sessionId} ended in an unexpected state.")
 
         finally:
-            # 6. Always clean up the session
             with self.sessions_lock:
                 if sessionId in self.sessions:
                     del self.sessions[sessionId]
@@ -101,7 +108,14 @@ class Orchestrator(metaclass=Singleton):
         """Helper to mark a session as failed and notify the waiting thread."""
         session_state.stage = WaitingStage.FAILED
         session_state.error = error
-        session_state.completion_event.set()  # Wake up the waiting ask_system thread
+
+        if session_state.progress_callback:
+            try:
+                session_state.progress_callback(session_state.stage, f"Processing failed: {str(error)}")
+            except Exception as e:
+                log.error(f"Error in _fail_session progress_callback for {session_state.message_id}: {e}")
+
+        session_state.completion_event.set()
 
     def _ask_global_agent(self, sessionId: str, session_state: _SessionState):
         try:
@@ -120,6 +134,13 @@ class Orchestrator(metaclass=Singleton):
             if response.status_code != 200:
                 raise RuntimeError(f"Global agent request failed with status {response.status_code}: {response.text}")
 
+            if session_state.progress_callback:
+                try:
+                    session_state.progress_callback(session_state.stage,
+                                                    "Waiting for global agent to analyze request...")
+                except Exception as e:
+                    log.error(f"Error in _ask_global_agent progress_callback for {sessionId}: {e}")
+
             # If successful, we just wait for the callback to global_agent_reply
 
         except Exception as e:
@@ -136,6 +157,12 @@ class Orchestrator(metaclass=Singleton):
         log.info(f"Global agent replied, forwarding to specialized agent: {agent}")
         session_state.stage = WaitingStage.WAITING_SPECIALIZED
         session_state.prompt = prompt  # Update prompt for the specialized agent
+
+        if session_state.progress_callback:
+            try:
+                session_state.progress_callback(session_state.stage, f"Global agent identified next step: '{agent}'. Contacting agent...")
+            except Exception as e:
+                log.error(f"Error in global_agent_reply progress_callback for {sessionId}: {e}")
 
         self.thread_pool.submit(self._ask_specialized_agent, sessionId, session_state, agent)
 
@@ -164,6 +191,13 @@ class Orchestrator(metaclass=Singleton):
                 raise RuntimeError(
                     f"Specialized agent request failed with status {response.status_code}: {response.text}")
 
+            if session_state.progress_callback:
+                try:
+                    session_state.progress_callback(session_state.stage,
+                                                    f"Waiting for {agent} agent to process request...")
+                except Exception as e:
+                    log.error(f"Error in _ask_specialized_agent progress_callback for {sessionId}: {e}")
+
             # If successful, we wait for the callback to specialized_agent_reply
 
         except Exception as e:
@@ -171,11 +205,7 @@ class Orchestrator(metaclass=Singleton):
             self._fail_session(session_state, e)
 
     def specialized_agent_reply(self, sessionId: str, messageId: str, response: str):
-        """
-        Callback from the specialized agent.
-        Note: The 'messageId' param is from the agent's response, but we
-        will return the *original* messageId from the session state.
-        """
+
         session_state = self._safe_session_get(sessionId)
         if not session_state:
             log.warning(f"WARN: Received specialized_agent_reply for unknown/completed session: {sessionId}")
@@ -183,13 +213,13 @@ class Orchestrator(metaclass=Singleton):
 
         log.info(f"Specialized agent replied, marking session as ready: {sessionId}")
         session_state.stage = WaitingStage.READY
-        # Return the original message_id created in ask_system
+
         session_state.result = (sessionId, session_state.message_id, response)
-        session_state.completion_event.set()  # Wake up the waiting ask_system thread!
+
+        session_state.completion_event.set()
 
     @staticmethod
     def get():
-        # This implementation is fine, assuming you initialize with Orchestrator(...) first
         instance = Singleton._instances.get(Orchestrator)
         if instance is None:
             raise RuntimeError("Orchestrator has not been initialized. "

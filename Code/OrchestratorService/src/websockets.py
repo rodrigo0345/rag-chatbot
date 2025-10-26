@@ -2,18 +2,43 @@ import uuid
 import logging
 from flask import request, Flask
 from flask_socketio import SocketIO, emit
+
+from Code.OrchestratorService.src.database_repository import DatabaseRepository
 from Code.OrchestratorService.src.orchestrator import Orchestrator # Kept this dependency
 
+
+
 def init_routes(app: Flask, socketio: SocketIO, log: logging.Logger):
-    """
-    Initializes all application routes and Socket.IO handlers.
-    This function is called from main.py, passing in the
-    created app and socketio instances.
-    """
 
     log.info("Registering application routes and Socket.IO handlers...")
+    database_repo = DatabaseRepository()
 
-    # --- 1. HTTP Routes (Registered with the Flask 'app') ---
+    @app.route('/stats', methods=['GET'])
+    def get_stats():
+        log.info(f"HTTP [GET] /stats received")
+        try:
+            stats = database_repo.get_evaluation_stats()
+            return stats, 200
+        except Exception as e:
+            log.error(f"  - Error in /stats: {e}", exc_info=True)
+            return {"status": "Error processing request"}, 500
+
+    @app.route('/rate_message', methods=['PUT'])
+    def rate_message():
+        log.info(f"HTTP [PUT] /rate_message received")
+        try:
+            body = request.json
+            sessionId = body.get('session_id')
+            messageId = body.get('message_id')
+            evaluation = body.get('evaluation')
+            log.info(f"  - SessionID: {sessionId}, MessageID: {messageId}, Evaluation: {evaluation}/5")
+
+            database_repo.update_evaluation(sessionId, messageId, evaluation)
+            return {"status": "Rating received"}, 200
+
+        except Exception as e:
+            log.error(f"  - Error in /rate_message: {e}", exc_info=True)
+            return {"status": "Error processing request"}, 500
 
     @app.route('/globalresponse', methods=['POST'])
     def globalresponse():
@@ -58,11 +83,8 @@ def init_routes(app: Flask, socketio: SocketIO, log: logging.Logger):
             log.error(f"  - Error in /specializedresponse: {e}", exc_info=True)
             return {"status": "Error processing request"}, 500
 
-    # --- 2. Socket.IO Event Handlers (Registered with 'socketio') ---
-
     @socketio.on('connect')
     def handle_connect():
-        """Fires when a new client connects."""
         print(f"Socket client connected: {request.sid}") # Keep print for quick debug
         log.info(f"Socket client connected: {request.sid}")
 
@@ -87,9 +109,20 @@ def init_routes(app: Flask, socketio: SocketIO, log: logging.Logger):
         print(f"Prompt text: {prompt_text[:50]}...") # Keep print for quick debug
         log.info(f"  - Prompt: {prompt_text[:50]}...")
 
+        def send_progress_update(stage: 'WaitingStage', message: str):
+            """Callback to send progress updates to the client."""
+            log.info(f"  - Sending 'progress' to {sessionId}: {stage.name} - {message}")
+            try:
+                socketio.emit('progress',
+                              {'message': message, 'stage': stage.name, 'conversationId': sessionId,
+                               'messageId': messageId},
+                              room=sessionId)
+            except Exception as e:
+                log.error(f"  - Failed to emit progress update to {sessionId}: {e}")
+
         try:
             orchestrator = Orchestrator.get()
-            result_tuple = orchestrator.ask_system(sessionId, prompt_text)
+            result_tuple = orchestrator.ask_system(sessionId, prompt_text, send_progress_update)
             r_sessionId, r_messageId, r_message = result_tuple
 
             log.info(f"  - Sending 'result' to {sessionId}: {r_message[:50]}...")
@@ -103,5 +136,5 @@ def init_routes(app: Flask, socketio: SocketIO, log: logging.Logger):
 
     @socketio.on('disconnect')
     def handle_disconnect():
-        """Fires when a client disconnects."""
         log.info(f"Socket client disconnected: {request.sid}")
+
