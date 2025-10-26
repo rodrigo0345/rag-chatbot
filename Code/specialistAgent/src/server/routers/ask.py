@@ -6,6 +6,7 @@ def ask_question_to_specialist_agent(app, prefix, specialist_agent):
     @app.route(f"{prefix}", methods=["POST"])
     def ask_question():
         data = request.get_json()
+        print(data)
         session_id = data.get("session_id")
         message_id = data.get("message_id")
         prompt = data.get("prompt")

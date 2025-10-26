@@ -28,9 +28,10 @@ class WaitingStage(Enum):
 
 
 class _SessionState:
-    def __init__(self, original_prompt: str):
+    def __init__(self, original_prompt: str, message_id: str):
         self.stage: WaitingStage = WaitingStage.WAITING_GLOBAL
         self.prompt: str = original_prompt
+        self.message_id: str = message_id  # Store the original message_id
         self.completion_event: Event = Event()  # Used for efficient waiting
         self.result: Optional[Tuple[str, str, str]] = None
         self.error: Optional[Exception] = None
@@ -47,29 +48,31 @@ class Orchestrator(metaclass=Singleton):
         self.koha_agent_url = koha_agent_url
         self.redmine_agent_url = redmine_agent_url
         self.connection_string = db_connection_string  # Note: This is unused in the provided code
+        log.info(f"Connections: GlobalAgent={global_agent_url}, KohaAgent={koha_agent_url}, RedmineAgent={redmine_agent_url}")
 
         self.thread_pool = ThreadPoolExecutor(max_workers=10)
-        self.timeout = 10  # seconds
+        self.timeout = 10000  # seconds
 
     def ask_system(self, sessionId: str, prompt: str) -> Tuple[str, str, str]:
         """
         Asks the system a question. This method blocks until a response is ready.
-        Note: The 'messageId' parameter was removed as it was unused.
+        Returns (sessionId, messageId, response) upon success.
         """
 
-        # 1. Create and store the session state
-        session_state = _SessionState(original_prompt=prompt)
+        # 1. Create message_id and session state
+        message_id = str(uuid.uuid4())
+        session_state = _SessionState(original_prompt=prompt, message_id=message_id)
+
         with self.sessions_lock:
             if sessionId in self.sessions:
                 raise RuntimeError(f"Session {sessionId} is already in waiting.")
             self.sessions[sessionId] = session_state
 
         try:
-            # 2. Submit the first task
+            # 2. Submit the first task (message_id is now in session_state)
             self.thread_pool.submit(self._ask_global_agent, sessionId, session_state)
 
             # 3. Wait efficiently for the task to complete (or fail)
-            # This replaces the 'while True: sleep(0.1)' loop
             session_state.completion_event.wait()
 
             # 4. Once woken up, check for errors
@@ -102,10 +105,15 @@ class Orchestrator(metaclass=Singleton):
 
     def _ask_global_agent(self, sessionId: str, session_state: _SessionState):
         try:
-            log.info(f"Asking global agent for session {sessionId}...")
+            log.info(f"Asking global agent for session {sessionId} (msg: {session_state.message_id})...")
             response = requests.post(
                 self.global_agent_url,
-                json={"prompt": session_state.prompt, "sessionId": sessionId},
+                json={
+                    "prompt": session_state.prompt,
+                    "session_id": sessionId,
+                    "conversation_id": sessionId,
+                    "message_id": session_state.message_id  # Use message_id from state
+                },
                 timeout=self.timeout
             )
 
@@ -113,7 +121,6 @@ class Orchestrator(metaclass=Singleton):
                 raise RuntimeError(f"Global agent request failed with status {response.status_code}: {response.text}")
 
             # If successful, we just wait for the callback to global_agent_reply
-            # No state change here yet
 
         except Exception as e:
             # If any error occurs (timeout, connection error, etc.)
@@ -134,7 +141,7 @@ class Orchestrator(metaclass=Singleton):
 
     def _ask_specialized_agent(self, sessionId: str, session_state: _SessionState, agent: str):
         try:
-            log.info(f"Asking specialized agent: {agent}")
+            log.info(f"Asking specialized agent: {agent} for session {sessionId} (msg: {session_state.message_id})")
             agent_url = None
             if agent.lower() == "koha":
                 agent_url = self.koha_agent_url
@@ -145,8 +152,12 @@ class Orchestrator(metaclass=Singleton):
 
             response = requests.post(
                 agent_url,
-                json={"prompt": session_state.prompt, "sessionId": sessionId},
-                timeout=self.timeout  # Added timeout for consistency
+                json={
+                    "prompt": session_state.prompt,
+                    "session_id": sessionId,
+                    "message_id": session_state.message_id
+                },
+                timeout=self.timeout
             )
 
             if response.status_code != 200:
@@ -154,13 +165,17 @@ class Orchestrator(metaclass=Singleton):
                     f"Specialized agent request failed with status {response.status_code}: {response.text}")
 
             # If successful, we wait for the callback to specialized_agent_reply
-            # The redundant state change was removed.
 
         except Exception as e:
             log.error(f"Error in _ask_specialized_agent for {sessionId}: {e}")
             self._fail_session(session_state, e)
 
     def specialized_agent_reply(self, sessionId: str, messageId: str, response: str):
+        """
+        Callback from the specialized agent.
+        Note: The 'messageId' param is from the agent's response, but we
+        will return the *original* messageId from the session state.
+        """
         session_state = self._safe_session_get(sessionId)
         if not session_state:
             log.warning(f"WARN: Received specialized_agent_reply for unknown/completed session: {sessionId}")
@@ -168,7 +183,8 @@ class Orchestrator(metaclass=Singleton):
 
         log.info(f"Specialized agent replied, marking session as ready: {sessionId}")
         session_state.stage = WaitingStage.READY
-        session_state.result = (sessionId, messageId, response)
+        # Return the original message_id created in ask_system
+        session_state.result = (sessionId, session_state.message_id, response)
         session_state.completion_event.set()  # Wake up the waiting ask_system thread!
 
     @staticmethod

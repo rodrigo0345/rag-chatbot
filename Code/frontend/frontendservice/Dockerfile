@@ -29,4 +29,4 @@ EXPOSE 5173
 # 'npm run dev' is common for Vite.
 # 'npm run serve' is common for Vue CLI.
 # Change this to match your package.json!
-CMD ["npm", "run", "dev"]
+CMD ["npm", "run", "dev", "--", "--host", "0.0.0.0", "--port", "5173"]

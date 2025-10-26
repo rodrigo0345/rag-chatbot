@@ -19,9 +19,10 @@ def init_routes(app: Flask, socketio: SocketIO, log: logging.Logger):
     def globalresponse():
         log.info(f"HTTP [POST] /globalresponse received")
         try:
-            prompt = request.args.get('message')
-            agent = request.args.get('agent').lower()
-            sessionId = request.args.get('conversationId')
+            body = request.json
+            prompt = body.get('message')
+            agent = body.get('agent')
+            sessionId = body.get('conversation_id')
             log.info(f"  - Agent: {agent}, SessionID: {sessionId}, Prompt: {prompt[:50]}...")
 
             orchestrator: Orchestrator = Orchestrator.get()
@@ -32,12 +33,17 @@ def init_routes(app: Flask, socketio: SocketIO, log: logging.Logger):
             log.error(f"  - Error in /globalresponse: {e}", exc_info=True)
             return {"status": "Error processing request"}, 500
 
-    @app.route('/<string:sessionId>/<string:messageId>', methods=['POST'])
+    @app.route('/chat/<string:sessionId>/<string:messageId>', methods=['PUT'])
     def specializedresponse(sessionId: str, messageId: str):
-        log.info(f"HTTP [POST] /{sessionId}/{messageId} received")
+        log.info(f"HTTP [PUT] /{sessionId}/{messageId} received")
         try:
             data = request.json
             prompt = data.get('message')
+            if not prompt:
+                error = data.get('error')
+                if error:
+                    log.warning(f"  - Specialized agent reported error for session {sessionId}, message {messageId}: {error}")
+                    return {"status": "Specialized agent error received"}, 200
 
             if not prompt:
                 log.warning(f"  - Failed: 'message' not found in POST body.")

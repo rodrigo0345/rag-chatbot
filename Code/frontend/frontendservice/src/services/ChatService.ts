@@ -203,7 +203,7 @@ export class ChatService {
         this.onMessageUpdated(this.currentTypingMessage);
         this.currentTypingMessage = null;
       }
-    }, 20000); // 20 seconds
+    }, 60000); // 20 seconds
   }
 
   /**

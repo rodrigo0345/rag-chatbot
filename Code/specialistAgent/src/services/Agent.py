@@ -1,6 +1,8 @@
 import os
 import queue
 import threading
+import traceback
+
 import redis
 import json
 import translators
@@ -100,9 +102,12 @@ class Agent:
                 try:
                     print(f"[Worker] Processing request {session_id}")
 
+                    print("[Worker] Going to submit question to LLM")
                     response = self.submit_question(prompt, session_id, message_id)
-                    print(f"[Worker] Response for {session_id}: {response}")
 
+                    print(
+                        f"[Worker] Sending response to {self.globalOrchestratorPartialEndpoint}/{session_id}/{message_id}"
+                    )
                     sendWebhook(f"{self.globalOrchestratorPartialEndpoint}/{session_id}/{message_id}", {
                         "message": response,
                         "role": "bot"
@@ -110,6 +115,7 @@ class Agent:
 
                 except Exception as error:
                     print(f"[Worker] Error handling request {session_id}: {error}")
+                    print(f"[Worker] Stack trace: {traceback.format_exc()}")
 
                     sendWebhook(f"{self.globalOrchestratorPartialEndpoint}/{session_id}/{message_id}", {
                         "error": str(error),
