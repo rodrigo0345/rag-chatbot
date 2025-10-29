@@ -1,7 +1,7 @@
 {
   "Agent_1": {
     "reasoningModel": false,
-    "contextPrompt": "Code/specialistAgent/src/config/contextPrompt_1.txt",
+    "contextPrompt": "Code/specialistAgent/src/config/contextPrompt_1_2.txt",
     "indexName": "koha",
     "topK": 4,
     "targetThreshold": 0.7,
