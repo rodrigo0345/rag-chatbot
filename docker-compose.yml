@@ -35,7 +35,7 @@ services:
         container_name: frontend
         restart: always
         volumes:
-          - ./Code/frontend/frontendservice:/app
+          - ./Code/frontend/frontendservice/src:/app/src
         ports:
           - '${FRONTEND_PORT}:5173'
         networks:
@@ -112,6 +112,8 @@ services:
       volumes:
         - ./mongo-init.sh:/scripts/mongo-init.sh
       entrypoint: [ "bash", "/scripts/mongo-init.sh" ]
+      networks:
+        - app-network
 
     global-agent:
           image: keep:globalagent
