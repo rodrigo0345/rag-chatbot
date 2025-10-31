@@ -16,6 +16,6 @@ venv.bak/
 /Code/frontend/frontendservice/node_modules/
 History/dump.rdb
 
-
+minio_data/
 mongo_chat_data
 chat_history

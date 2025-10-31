@@ -49,7 +49,7 @@ def init_routes(app: Flask, socketio: SocketIO, log: logging.Logger):
             body = request.json
             prompt = body.get('message')
             agent = body.get('agent')
-            sessionId = body.get('conversation_id')
+            sessionId = body.get('session_id')
             log.info(f"  - Agent: {agent}, SessionID: {sessionId}, Prompt: {prompt[:50]}...")
 
             orchestrator: Orchestrator = Orchestrator.get()
