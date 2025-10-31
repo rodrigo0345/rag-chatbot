@@ -112,6 +112,8 @@ services:
       volumes:
         - ./mongo-init.sh:/scripts/mongo-init.sh
       entrypoint: [ "bash", "/scripts/mongo-init.sh" ]
+      networks:
+        - app-network
 
     global-agent:
           image: keep:globalagent
