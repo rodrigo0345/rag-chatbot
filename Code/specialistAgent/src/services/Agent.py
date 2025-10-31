@@ -96,14 +96,14 @@ class Agent:
 
     def _process_queue(self):
         while True:
-            session_id, message_id, prompt = self.taskQueue.get()
+            session_id, message_id, prompt, deep_search = self.taskQueue.get()
 
             try:
                 try:
                     print(f"[Worker] Processing request {session_id}")
 
                     print("[Worker] Going to submit question to LLM")
-                    response = self.submit_question(prompt, session_id, message_id)
+                    response = self.submit_question(prompt, session_id, message_id, deep_search)
 
                     print(
                         f"[Worker] Sending response to {self.globalOrchestratorPartialEndpoint}/{session_id}/{message_id}"
@@ -128,12 +128,12 @@ class Agent:
                 print(f"[Worker] Super error handling request {session_id}/{message_id}: {super_error}")
 
 
-    def handle_request(self, session_id, message_id, prompt):
-        self.taskQueue.put((session_id, message_id, prompt))
+    def handle_request(self, session_id, message_id, prompt, deep_search):
+        self.taskQueue.put((session_id, message_id, prompt, deep_search))
         print(f"Task added to queue for request {session_id}/{message_id}")
 
 
-    def submit_question(self, prompt, session_id, message_id):
+    def submit_question(self, prompt, session_id, message_id, deep_search):
         context = self.pineconeHandler.query(prompt)
         eng_prompt = translators.translate_text(prompt, translator="google", from_language="pt", to_language="en")
         context += self.pineconeHandler.query(eng_prompt)
@@ -145,7 +145,7 @@ class Agent:
 
         print(f"\n\n{final_prompt}\n\n")
         
-        response = self.llmClient.generateResponse(final_prompt)
+        response = self.llmClient.generateResponse(final_prompt, deep_search)
 
         self.save_chat_history(user_history, session_id, message_id, prompt, final_prompt, response)
 

@@ -10,6 +10,7 @@ def ask_question_to_specialist_agent(app, prefix, specialist_agent):
         session_id = data.get("session_id")
         message_id = data.get("message_id")
         prompt = data.get("prompt")
+        deep_search = data.get("deep_search", True)
 
         if not session_id or not message_id or not prompt:
             print("Missing required fields in the request.")
@@ -17,7 +18,7 @@ def ask_question_to_specialist_agent(app, prefix, specialist_agent):
                 "error": "Missing sessionId, messageId or prompt fields."
             }), 400
 
-        specialist_agent.handle_request(session_id, message_id, prompt)
+        specialist_agent.handle_request(session_id, message_id, prompt, deep_search)
 
         return jsonify({
             "message": "Request received successfully."

@@ -8,9 +8,18 @@ class LLMClient:
         self.client=genai.Client(api_key=apiKey)
         self.model = "gemini-2.5-pro"
 
-    def generateResponse(self, prompt: str) -> str:
+        self.search_tool = types.Tool(google_search=types.GoogleSearch())
+
+    def generateResponse(self, prompt: str, deep_research: bool) -> str:
         try:
-            response = self.client.models.generate_content(model=self.model,contents=prompt)
+            config = None
+
+            if deep_research:
+                config = types.GenerateContentConfig(
+                    tools=[self.search_tool]
+                )
+
+            response = self.client.models.generate_content(model=self.model,contents=prompt, config=config)
             return response.text
 
         except Exception as e:
