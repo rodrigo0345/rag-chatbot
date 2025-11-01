@@ -2,6 +2,7 @@ import uuid
 import datetime
 import base64
 import logging
+from typing import List
 from flask import request, Flask
 from flask_socketio import SocketIO, emit
 
@@ -9,7 +10,7 @@ from Code.OrchestratorService.src.minio_service import MinioService
 from Code.OrchestratorService.src.database_repository import DatabaseRepository
 from Code.OrchestratorService.src.orchestrator import Orchestrator, WaitingStage  # Kept this dependency
 
-def init_routes(app: Flask, socketio: SocketIO, log: logging.Logger):
+def init_routes(app: Flask, socketio: SocketIO, minio: MinioService, log: logging.Logger):
 
     log.info("Registering application routes and Socket.IO handlers...")
     database_repo = DatabaseRepository()
@@ -158,16 +159,16 @@ def init_routes(app: Flask, socketio: SocketIO, log: logging.Logger):
     def handle_prompt(data):
         """
         Handles the 'prompt' event from the client.
-        'data' is the JSON object sent from the client (e..g, { 'prompt': 'Hello' })
+        'data' can now contain: { 'prompt': 'Hello', 'attachments': [ ... ] }
         """
-        print(f"Prompt event received from {request.sid}") # Keep print for quick debug
+        print(f"Prompt event received from {request.sid}")  # Keep print for quick debug
 
-        # make sure the session exists
         if (old_session := data.get('sessionId')) != None:
             if not database_repo.get_session_thumbnail(data.get('sessionId')):
                 log.error(f"  - Session {data.get('sessionId')} does not exist.")
                 emit('error',
-                     {'message': "Invalid sessionId provided.", 'conversationId': data.get('sessionId'), 'messageId': None})
+                     {'message': "Invalid sessionId provided.", 'conversationId': data.get('sessionId'),
+                      'messageId': None})
                 return
 
         sessionId = request.sid if old_session is None else old_session
@@ -177,14 +178,16 @@ def init_routes(app: Flask, socketio: SocketIO, log: logging.Logger):
         if not isinstance(data, dict) or 'prompt' not in data:
             log.error(f"  - Invalid payload from {sessionId}. Expected dict with 'prompt', got: {data}")
             emit('error',
-                 {'message': "Invalid request: 'prompt' key missing", 'conversationId': sessionId, 'messageId': messageId})
+                 {'message': "Invalid request: 'prompt' key missing", 'conversationId': sessionId,
+                  'messageId': messageId})
             return
 
         prompt_text = data['prompt']
-        attachment_info = data.get('attachment')
-        attachment_object_name: str | None = None
 
-        print(f"Prompt text: {prompt_text[:50]}...") # Keep print for quick debug
+        attachments_info_list = data.get('attachments')
+        attachment_object_names: List[str] = []
+
+        print(f"Prompt text: {prompt_text[:50]}...")
         log.info(f"  - Prompt: {prompt_text[:50]}...")
 
         def send_progress_update(stage: 'WaitingStage', message: str):
@@ -199,49 +202,66 @@ def init_routes(app: Flask, socketio: SocketIO, log: logging.Logger):
                 log.error(f"  - Failed to emit progress update to {sessionId}: {e}")
 
         try:
-            if attachment_info:
-                log.info(f"  - Received attachment: {attachment_info.get('filename')}")
-                send_progress_update(WaitingStage.PROCESSING, "Uploading attachment...")
+            if attachments_info_list and isinstance(attachments_info_list, list):
+                file_count = len(attachments_info_list)
+                log.info(f"  - Received {file_count} attachment(s).")
+                send_progress_update(WaitingStage.WAITING_GLOBAL, f"Uploading {file_count} attachment(s)...")
 
-                # 1. Get the Minio Service
-                minio_service = MinioService.get()
+                minio_service = minio
 
-                # 2. Decode the file data.
-                # We assume the client sends Base64, which is common.
-                # A Base64 string looks like: "data:image/png;base64,iVBORw0KGgo..."
-                try:
-                    # Split the metadata from the actual data
-                    header, encoded_data = attachment_info['data'].split(',', 1)
-                    file_bytes = base64.b64decode(encoded_data)
-                    content_type = attachment_info.get('content_type', 'application/octet-stream')
-                    filename = attachment_info.get('filename', 'untitled')
-                except (ValueError, TypeError, base64.binascii.Error) as e:
-                    log.error(f"  - Invalid Base64 data received: {e}")
-                    emit('error',
-                         {'message': "Invalid file encoding.", 'conversationId': sessionId, 'messageId': messageId})
-                    return
+                for i, attachment_info in enumerate(attachments_info_list):
+                    filename = attachment_info.get('filename', f'untitled_{i + 1}')
+                    log.info(f"  - Processing attachment {i + 1}/{file_count}: {filename}")
 
-                # 3. Upload to MinIO
-                attachment_object_name = minio_service.upload_file(
-                    file_data=file_bytes,
-                    original_filename=filename,
-                    content_type=content_type
-                )
-                log.info(f"  - Attachment uploaded to MinIO: {attachment_object_name}")
-                send_progress_update(WaitingStage.PROCESSING, "Attachment processing complete.")
+                    try:
+                        # 2. Decode the file data.
+                        header, encoded_data = attachment_info['data'].split(',', 1)
+                        file_bytes = base64.b64decode(encoded_data)
+                        content_type = attachment_info.get('content_type', 'application/octet-stream')
+
+                    except (ValueError, TypeError, base64.binascii.Error) as e:
+                        log.error(f"  - Invalid Base64 data received for {filename}: {e}")
+                        emit('error',
+                             {'message': f"Invalid file encoding for {filename}.", 'conversationId': sessionId,
+                              'messageId': messageId})
+                        return  # Fail the whole prompt if one file is bad
+
+                    new_minio_name = minio_service.upload_file(
+                        file_data=file_bytes,
+                        original_filename=filename,
+                        content_type=content_type
+                    )
+                    log.info(f"  - Attachment {filename} uploaded to MinIO as: {new_minio_name}")
+                    attachment_object_names.append(new_minio_name)  # Add to list
+
+                log.info(f"  - All {file_count} attachments uploaded.")
+                send_progress_update(WaitingStage.WAITING_GLOBAL, "Attachment processing complete.")
 
             orchestrator = Orchestrator.get()
-            result_tuple = orchestrator.ask_system(sessionId, prompt_text, send_progress_update)
+            result_tuple = orchestrator.ask_system(
+                sessionId,
+                prompt_text,
+                send_progress_update,
+                attachment_object_names
+            )
+
             r_sessionId, r_messageId, r_message, thumbnail = result_tuple
 
             log.info(f"  - Sending 'result' to {sessionId}: {r_message[:50]}...")
             emit('result',
-                 {'message': r_message, 'conversationId': r_sessionId, 'messageId': r_messageId, "thumbnail": thumbnail})
+                 {'message': r_message, 'conversationId': r_sessionId, 'messageId': r_messageId,
+                  "thumbnail": thumbnail})
 
         except Exception as e:
             log.error(f"  - Exception processing prompt for {sessionId}: {e}", exc_info=True)
             try:
-                database_repo.add_error_message_to_session(sessionId, messageId, prompt_text, str(e))
+                database_repo.add_error_message_to_session(
+                    sessionId,
+                    messageId,
+                    prompt_text,
+                    str(e),
+                    attachment_object_names
+                )
             except Exception as db_e:
                 log.error(f"  - Failed to log error message to database for {sessionId}: {db_e}", exc_info=True)
             emit('error', {'message': str(e), 'conversationId': sessionId, 'messageId': messageId})

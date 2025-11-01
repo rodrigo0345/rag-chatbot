@@ -30,6 +30,11 @@ const isReadOnly = ref<boolean>(false);
 // --- NEW STATE: For copy-to-clipboard feedback ---
 const copiedMessageId = ref<string | null>(null);
 
+// --- MODIFIED STATE: For File Attachments ---
+const attachedFiles = ref<File[]>([]); // Changed to array
+const fileInput = ref<HTMLInputElement | null>(null);
+// --- END MODIFIED STATE ---
+
 // --- NEW METHOD: Fetch stats from service ---
 const fetchStats = async () => {
   try {
@@ -127,20 +132,34 @@ onMounted(() => {
 
 // --- UI Methods ---
 
-const sendMessage = () => {
+// --- MODIFIED: To handle multiple attachments ---
+const sendMessage = async () => {
   const content = newMessage.value.trim();
-  if (!content || isProcessing.value || !isConnected.value) return;
+  const hasFiles = attachedFiles.value.length > 0;
 
+  // Must have content OR a file to send
+  if ((!content && !hasFiles) || isProcessing.value || !isConnected.value) return;
+
+  const filesToSend = [...attachedFiles.value]; // Store array copy
+
+  // Clear UI first
   newMessage.value = '';
+  attachedFiles.value = []; // Clear array
+  if (fileInput.value) {
+    fileInput.value.value = ''; // Reset file input
+  }
   adjustTextareaHeight();
 
-  const response = chatService.addUserMessage(content);
+  // Send message and file array to service
+  const response = await chatService.addUserMessage(content, filesToSend);
 
   if (!response.success) {
     console.error('Error sending message:', response.error);
-    newMessage.value = content; // Put the message back if it failed
+    newMessage.value = content; // Put text back
+    attachedFiles.value = filesToSend; // Put files back
   }
 };
+// --- END MODIFICATION ---
 
 const rateMessage = async (message: Message, rating: number) => {
   if (!message.serverId) {
@@ -237,6 +256,31 @@ const formatSessionTime = (isoDate: string) => {
 };
 // --- END NEW SESSION METHODS ---
 
+// --- MODIFIED ATTACHMENT METHODS ---
+const handleFileChange = (event: Event) => {
+  const target = event.target as HTMLInputElement;
+  if (target.files && target.files.length > 0) {
+    // Add new files to the existing list
+    attachedFiles.value = [...attachedFiles.value, ...Array.from(target.files)];
+  }
+  // Clear the input value so the user can select the same file again if they remove it
+  if (fileInput.value) {
+    fileInput.value.value = '';
+  }
+};
+
+const triggerFileInput = () => {
+  fileInput.value?.click();
+};
+
+// Remove a specific file from the preview list
+const removeAttachment = (fileToRemove: File) => {
+  attachedFiles.value = attachedFiles.value.filter(file => file !== fileToRemove);
+  if (fileInput.value) {
+    fileInput.value.value = '';
+  }
+};
+// --- END MODIFIED ATTACHMENT METHODS ---
 
 // Handle image error (no change)
 const handleImageError = (event: Event) => {
@@ -345,7 +389,20 @@ const handleImageError = (event: Event) => {
                 <div
                   class="bg-blue-600 rounded-2xl rounded-br-md px-4 py-3 ml-12"
                 >
+                  <div v-if="message.attachmentNames && message.attachmentNames.length > 0" class="mb-2 space-y-1">
+                    <div
+                      v-for="name in message.attachmentNames"
+                      :key="name"
+                      class="p-2 bg-blue-500 rounded-md text-white text-sm flex items-center space-x-2"
+                    >
+                      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-4 h-4 flex-shrink-0">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M18.375 12.739l-7.693 7.693a4.5 4.5 0 01-6.364-6.364l10.94-10.94A3.375 3.375 0 0119.5 7.372l-10.94 10.94a2.25 2.25 0 01-3.182-3.182l7.693-7.693a.75.75 0 011.06 1.06l-7.693 7.693a.75.75 0 001.06 1.06l10.94-10.94a1.875 1.875 0 10-2.652-2.652L6.83 12.739a3 3 0 004.243 4.243l7.693-7.693a.75.75 0 011.06-1.06l-7.693 7.693z" />
+                      </svg>
+                      <span class="truncate" :title="name">{{ name }}</span>
+                    </div>
+                  </div>
                   <p
+                    v-if="message.content"
                     class="text-white text-sm leading-relaxed whitespace-pre-wrap"
                   >
                     {{ message.content }}
@@ -535,31 +592,74 @@ const handleImageError = (event: Event) => {
       </div>
 
       <div class="border-t border-gray-200 bg-white p-4 shadow-[0_-2px_10px_rgba(0,0,0,0.04)]">
+
+        <input
+          type="file"
+          ref="fileInput"
+          @change="handleFileChange"
+          class="hidden"
+          accept="image/*,application/pdf,.doc,.docx,.xls,.xlsx,.txt,.csv"
+          multiple />
+
         <div
           class="flex items-end space-x-3 max-w-6xl w-full mx-auto"
         >
-          <textarea
-            ref="textareaRef"
-            v-model="newMessage"
-            @keydown="handleKeyPress"
-            @input="adjustTextareaHeight"
-            rows="1"
-
-            placeholder="Type your message..."
-            class="flex-1 p-2.5 bg-white border border-gray-300 rounded-lg shadow-sm text-sm text-chatgpt-text placeholder-chatgpt-text-secondary resize-none chatgpt-scrollbar focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-            style="min-height: 24px; max-height: 128px; line-height: 1.5rem"
+          <button
+            @click="triggerFileInput"
             :disabled="isProcessing || !isConnected"
-          ></textarea>
+            class="w-10 h-10 flex-shrink-0 flex items-center justify-center rounded-full transition-colors text-gray-500 hover:bg-gray-100 disabled:opacity-50"
+            title="Attach file(s)"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-5 h-5">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M18.375 12.739l-7.693 7.693a4.5 4.5 0 01-6.364-6.364l10.94-10.94A3.375 3.375 0 0119.5 7.372l-10.94 10.94a2.25 2.25 0 01-3.182-3.182l7.693-7.693a.75.75 0 011.06 1.06l-7.693 7.693a.75.75 0 001.06 1.06l10.94-10.94a1.875 1.875 0 10-2.652-2.652L6.83 12.739a3 3 0 004.243 4.243l7.693-7.693a.75.75 0 011.06-1.06l-7.693 7.693z" />
+            </svg>
+          </button>
+
+          <div class="flex-1 relative">
+
+            <div
+              v-if="attachedFiles.length > 0"
+              class="absolute bottom-full left-0 w-full pb-2"
+            >
+              <div class="bg-gray-100 rounded-lg p-2 text-sm text-chatgpt-text shadow-sm max-h-32 overflow-y-auto space-y-1">
+                <div
+                  v-for="file in attachedFiles"
+                  :key="file.name + file.lastModified"
+                  class="flex items-center justify-between"
+                >
+                  <span class="truncate" :title="file.name">{{ file.name }}</span>
+                  <button @click="removeAttachment(file)" class="p-1 rounded-full hover:bg-gray-200 flex-shrink-0">
+                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-4 h-4">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+            <textarea
+              ref="textareaRef"
+              v-model="newMessage"
+              @keydown="handleKeyPress"
+              @input="adjustTextareaHeight"
+              rows="1"
+
+              placeholder="Type your message..."
+              class="w-full flex-1 p-2.5 bg-white border border-gray-300 rounded-lg shadow-sm text-sm text-chatgpt-text placeholder-chatgpt-text-secondary resize-none chatgpt-scrollbar focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+              style="min-height: 24px; max-height: 128px; line-height: 1.5rem"
+              :disabled="isProcessing || !isConnected"
+            ></textarea>
+          </div>
+
           <button
             @click="sendMessage"
-            :disabled="isProcessing || !newMessage.trim() || !isConnected"
+            :disabled="isProcessing || (!newMessage.trim() && attachedFiles.length === 0) || !isConnected"
             class="w-10 h-10 flex-shrink-0 flex items-center justify-center rounded-full transition-colors"
 
             :class="{
               'bg-blue-600 text-white hover:bg-blue-700':
-                newMessage.trim() && !isProcessing && isConnected,
+                (newMessage.trim() || attachedFiles.length > 0) && !isProcessing && isConnected,
               'bg-gray-200 text-gray-400 cursor-not-allowed':
-                !newMessage.trim() || isProcessing || !isConnected,
+                (!newMessage.trim() && attachedFiles.length === 0) || isProcessing || !isConnected,
             }"
           >
             <svg

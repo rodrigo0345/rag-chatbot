@@ -63,19 +63,44 @@ class DatabaseRepository:
             traceback.print_exc()
             raise
 
-    def add_error_message_to_session(self, session_id: str, message_id: Optional[str], user_question: str, error_message: str) -> None:
+    def add_error_message_to_session(
+            self,
+            session_id: str,
+            message_id: Optional[str],
+            user_question: str,
+            error_message: str,
+            attachment_object_names: Optional[List[str]] = None  # <-- ADDED
+    ) -> None:
+
         # TODO make this use transactions
-        message = {'message_id': message_id, 'agent': "no_agent", 'question': user_question,
-        'prompt': "no_prompt", 'response': error_message, 'evaluation': -1}
+        message = {
+            'message_id': message_id,
+            'agent': "no_agent",
+            'question': user_question,
+            'prompt': "no_prompt",
+            'response': error_message,
+            'evaluation': -1,
+            'attachments': attachment_object_names if attachment_object_names else []  # <-- ADDED
+        }
+
         try:
             result = self.db.chats.update_one(
                 {"_id": session_id},
                 {"$push": {"messages": message}}
             )
             if result.matched_count == 0:
-                raise ValueError(f"Chat session {session_id} does not exist.")
+                self.db.chats.insert_one({
+                    "_id": session_id,
+                    "messages": [message],
+                    "created_at": datetime.datetime.utcnow()
+                })
         except PyMongoError as e:
             print(f"Failed to add error message to session {session_id}: {e}")
+            traceback.print_exc()
+            raise
+        except Exception as e:
+            # Catch other potential errors, like the 'log' not being available
+            print(f"An unexpected error occurred in add_error_message_to_session: {e}")
             traceback.print_exc()
             raise
 

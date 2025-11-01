@@ -12,6 +12,8 @@ export interface Message {
   timestamp: Date;
   isTyping?: boolean;
   rating?: number | null; // UI state for rating (evaluation)
+  attachmentName?: string | null; // <-- For single attachment name display
+  attachmentNames?: string[] | null; // <-- ADDED: For multiple attachment names
 }
 
 /**
@@ -20,20 +22,20 @@ export interface Message {
 export interface ChatSession {
   _id: string;
   created_at: string; // ISO string
-  thumbnail?: string; // <-- ADDED: For session summary
+  thumbnail?: string;
 }
 
 /**
- * ServerHistoryItem - Represents the shape of the historical data
- * based on the JSON provided.
+ * ServerHistoryMessageItem - Represents the actual shape of historical messages
+ * as implied by your loadSessionMessages function.
  */
-interface ServerHistoryItem {
-  agent: string;
-  evaluation: number;
+interface ServerHistoryMessageItem {
   message_id: string;
-  prompt: string;
-  question: string;
-  response: string;
+  question: string; // User's prompt
+  response: string; // Assistant's reply
+  evaluation: number;
+  attachment?: string | null; // The user's attachment filename
+  attachments?: string[] | null; // <-- ADDED: For multiple attachments in history
 }
 
 /**
@@ -70,7 +72,7 @@ export class ChatService {
   // --- NEW CALLBACKS ---
   public onReadOnlyStateChanged: (isReadOnly: boolean) => void = () => {};
   public onActiveSessionChanged: (sessionId: string | null) => void = () => {};
-  public onSessionCreated: (session: ChatSession) => void = () => {}; // <-- ADDED
+  public onSessionCreated: (session: ChatSession) => void = () => {};
 
 
   constructor(private serverUrl: string = 'http://localhost:5001') {
@@ -90,15 +92,16 @@ export class ChatService {
     this.socket.connect();
   }
 
+  // --- (initializeSocketListeners and other methods remain the same) ---
+  // ... (connect, initializeSocketListeners, 'result', 'progress', 'error' handlers)
+
   private initializeSocketListeners(): void {
     this.socket.on('connect', () => {
       this.socketId = this.socket.id;
 
-      // If we are not in read-only mode, the new socket ID is our active session
       if (!this.isReadOnly) {
         this.activeSessionId = this.socket.id;
         this.onActiveSessionChanged(this.activeSessionId);
-        // Load the initial welcome message for new sessions
         this.initializeChat();
       }
 
@@ -129,21 +132,18 @@ export class ChatService {
         message: string;
         conversationId: string;
         messageId: string;
-        thumbnail?: string; // <-- ADDED
+        thumbnail?: string;
       }) => {
         console.log('Received result:', data);
 
-        // --- FIXED LOGIC: Detect new session by comparing server ID with client's active ID ---
         if (this.activeSessionId !== data.conversationId && data.thumbnail) {
-          // This is a new session, inform the UI.
           console.log('New session detected with thumbnail:', data.thumbnail);
           this.onSessionCreated({
             _id: data.conversationId,
-            created_at: new Date().toISOString(), // Use current time as it's new
+            created_at: new Date().toISOString(),
             thumbnail: data.thumbnail,
           });
         }
-        // --- END FIXED LOGIC ---
 
         this.activeSessionId = data.conversationId;
         this.onActiveSessionChanged(this.activeSessionId);
@@ -182,20 +182,17 @@ export class ChatService {
         message: string;
         conversationId: string;
         messageId: string;
-        thumbnail?: string; // <-- ADDED
+        thumbnail?: string;
       }) => {
         console.error('Received error:', data);
 
-        // --- NEW LOGIC: Handle new session thumbnail on error (This logic was correct) ---
         if (this.activeSessionId !== data.conversationId && data.thumbnail) {
-          // This is a new session, inform the UI.
           this.onSessionCreated({
             _id: data.conversationId,
-            created_at: new Date().toISOString(), // Use current time as it's new
+            created_at: new Date().toISOString(),
             thumbnail: data.thumbnail,
           });
         }
-        // --- END NEW LOGIC ---
 
         this.activeSessionId = data.conversationId;
         this.onActiveSessionChanged(this.activeSessionId);
@@ -279,12 +276,14 @@ export class ChatService {
     }
   }
 
+  // --- MODIFIED: To handle multiple attachment names ---
   private addLocalMessage(
     content: string,
     role: 'assistant' | 'user',
     isSystem = false,
     serverId?: string,
-    context: string | null = null
+    context: string | null = null,
+    attachmentNames: string[] | null = null // <-- Changed to array
   ): Message {
     const localMessage: Message = {
       id: this.generateId(),
@@ -295,11 +294,14 @@ export class ChatService {
       timestamp: new Date(),
       isTyping: isSystem,
       rating: null,
+      attachmentNames: attachmentNames, // <-- Changed to array
+      attachmentName: attachmentNames?.[0] || null // Keep first for backward compatibility if needed
     };
     this.messages.push(localMessage);
     this.onMessageAdded(localMessage);
     return localMessage;
   }
+  // --- END MODIFICATION ---
 
   // --- Public API ---
 
@@ -311,13 +313,24 @@ export class ChatService {
     return this.activeSessionId;
   }
 
-  addUserMessage(content: string): ChatResponse {
-    // --- MODIFICATION: Removed isReadOnly check ---
-    // if (this.isReadOnly) {
-    //   return { success: false, error: 'Cannot send messages in a read-only session.' };
-    // }
-    if (!content.trim()) {
-      return { success: false, error: 'Message content cannot be empty' };
+  // --- NEW HELPER: Convert File to Base64 ---
+  private fileToBase64(file: File): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.readAsDataURL(file);
+      reader.onload = () => resolve(reader.result as string);
+      reader.onerror = error => reject(error);
+    });
+  }
+
+  // --- MODIFIED: To handle a LIST of attachments ---
+  public async addUserMessage(content: string, attachmentFiles: File[] | null = null): Promise<ChatResponse> {
+
+    const hasFiles = attachmentFiles && attachmentFiles.length > 0;
+
+    // Modified check: must have content OR files
+    if (!content.trim() && !hasFiles) {
+      return { success: false, error: 'Message or attachment cannot be empty' };
     }
     if (this.isProcessing) {
       return {
@@ -329,25 +342,66 @@ export class ChatService {
       return { success: false, error: 'Not connected to the chat server.' };
     }
 
-    const userMessage = this.addLocalMessage(content.trim(), 'user');
+    // Add local message with attachment names for display
+    const userMessage = this.addLocalMessage(
+      content.trim(),
+      'user',
+      false,
+      undefined,
+      null,
+      attachmentFiles?.map(f => f.name) || null // Pass list of filenames
+    );
+
     this.startProcessing();
 
+    // --- FIX: Changed 'try:' to 'try {' ---
     try {
-      // --- MODIFICATION: Send activeSessionId with the prompt ---
-      console.log('Emitting prompt event:', { prompt: userMessage.content, sessionId: this.activeSessionId });
-      this.socket.emit('prompt', {
+      let attachmentsPayload: any[] = []; // Send an empty list by default
+      if (hasFiles && attachmentFiles) {
+        // Use Promise.all to convert all files in parallel
+        attachmentsPayload = await Promise.all(
+          attachmentFiles.map(async (file) => {
+            const base64Data = await this.fileToBase64(file);
+            return {
+              data: base64Data,
+              filename: file.name,
+              content_type: file.type,
+            };
+          })
+        );
+      }
+
+      // Logic to determine if sessionId should be sent
+      let sessionIdToSend: string | null = null;
+      if (this.isReadOnly || this.activeSessionId !== this.socketId) {
+         sessionIdToSend = this.activeSessionId;
+      }
+
+      const promptData = {
         prompt: userMessage.content,
-        sessionId: this.activeSessionId // Send the active session ID
+        sessionId: sessionIdToSend,
+        attachments: attachmentsPayload, // <-- Changed from 'attachment' to 'attachments'
+      };
+
+      console.log('Emitting prompt event:', {
+        prompt: promptData.prompt,
+        sessionId: promptData.sessionId,
+        attachments: `${attachmentsPayload.length} file(s)`
       });
+
+      this.socket.emit('prompt', promptData);
+
     } catch (error) {
       this.stopProcessing();
       const err = error instanceof Error ? error.message : 'Socket emit error';
       this.addLocalMessage(`Error sending message: ${err}`, 'assistant', true);
       return { success: false, error: err };
     }
+    // --- END FIX ---
 
     return { message: userMessage, success: true };
   }
+  // --- END MODIFICATION ---
 
   public async rateMessage(
     messageId: string, // local client-side ID
@@ -380,7 +434,6 @@ export class ChatService {
           body: JSON.stringify({
             message_id: serverId,
             evaluation: newRating,
-            // --- FIX: Use the activeSessionId ---
             session_id: this.activeSessionId
           }),
         }
@@ -417,9 +470,6 @@ export class ChatService {
 
   // --- NEW SESSION METHODS ---
 
-  /**
-   * Fetches all sessions from the server.
-   */
   public async getAllSessions(): Promise<ChatSession[]> {
     try {
       const response = await fetch(`${this.serverUrl}/sessions`, {
@@ -436,9 +486,7 @@ export class ChatService {
     }
   }
 
-  /**
-   * Loads messages for a specific session and enters read-only mode.
-   */
+  // --- MODIFIED: To handle attachments in history ---
   public async loadSessionMessages(sessionId: string): Promise<void> {
     try {
       const response = await fetch(`${this.serverUrl}/sessions/${sessionId}/messages`, {
@@ -448,17 +496,23 @@ export class ChatService {
         throw new Error(`Server responded with ${response.status}`);
       }
 
-      // 1. Get the array of history items from the server
-      const historyItems: ServerHistoryItem[] = await response.json();
+      const historyItems: ServerHistoryMessageItem[] = await response.json();
 
-      // Clear existing chat
       this.messages = [];
       this.onChatCleared();
 
-      // 2. Use flatMap to turn each item into two messages (user + assistant)
       this.messages = historyItems.flatMap((item, index) => {
-        const baseTimestamp = new Date(); // No timestamp from server, using current time
+        const baseTimestamp = new Date();
         const [assistantContent, assistantContext] = this.parseMessageAndContext(item.response);
+
+        // --- MODIFICATION: Handle both single 'attachment' and list 'attachments' ---
+        let attachmentNames: string[] | null = null;
+        if (item.attachments) {
+            attachmentNames = item.attachments; // Use new list field
+        } else if (item.attachment) {
+            attachmentNames = [item.attachment]; // Fallback to old single field
+        }
+        // --- END MODIFICATION ---
 
         const userMessage: Message = {
           id: this.generateId(),
@@ -466,9 +520,11 @@ export class ChatService {
           content: item.question,
           context: null,
           role: 'user',
-          timestamp: new Date(baseTimestamp.getTime() + index * 2000), // Fabricate timestamp
+          timestamp: new Date(baseTimestamp.getTime() + index * 2000),
           isTyping: false,
-          rating: item.evaluation > 0 ? item.evaluation : null
+          rating: item.evaluation > 0 ? item.evaluation : null,
+          attachmentNames: attachmentNames, // <-- Use new list
+          attachmentName: attachmentNames?.[0] || null
         };
 
         const assistantMessage: Message = {
@@ -477,7 +533,7 @@ export class ChatService {
           content: assistantContent,
           context: assistantContext,
           role: 'assistant',
-          timestamp: new Date(baseTimestamp.getTime() + index * 2000 + 1000), // Fabricate timestamp
+          timestamp: new Date(baseTimestamp.getTime() + index * 2000 + 1000),
           isTyping: false,
           rating: item.evaluation > 0 ? item.evaluation : null
         };
@@ -485,47 +541,31 @@ export class ChatService {
         return [userMessage, assistantMessage];
       });
 
-      // Update UI
       this.messages.forEach(msg => this.onMessageAdded(msg));
 
-      // --- MODIFICATION: We still set this to true so the 'connect' handler
-      // doesn't overwrite our activeSessionId if the socket reconnects.
-      // The UI (Vue file) will be changed to ignore this flag for disabling input.
       this.isReadOnly = true;
       this.onReadOnlyStateChanged(true);
-      // --- END MODIFICATION ---
 
       this.activeSessionId = sessionId;
       this.onActiveSessionChanged(this.activeSessionId);
-      this.stopProcessing(); // Stop any active processing
+      this.stopProcessing();
 
     } catch (error) {
       console.error(`Failed to load messages for session ${sessionId}:`, error);
     }
   }
 
-  /**
-   * Creates a new session.
-   * In this architecture, this means disconnecting and reconnecting the socket
-   * to get a new session ID from the backend.
-   */
   public startNewSession(): void {
-    // 1. Set state to non-read-only
     this.isReadOnly = false;
     this.onReadOnlyStateChanged(false);
-    this.activeSessionId = null; // Will be set on connect
+    this.activeSessionId = null;
     this.onActiveSessionChanged(null);
 
-    // 2. Clear local messages
     this.messages = [];
     this.onChatCleared();
 
-    // 3. Stop any processing
     this.stopProcessing();
 
-    // 4. Disconnect and reconnect the socket
-    // This will trigger the 'connect' event, which will
-    // create the new session ID and call initializeChat().
     this.socket.disconnect();
     this.socket.connect();
   }
@@ -534,7 +574,6 @@ export class ChatService {
 
 
   clearMessages(): void {
-    // This is now an alias for starting a new session
     this.startNewSession();
   }
 

@@ -31,7 +31,9 @@ socketio = SocketIO(app, cors_allowed_origins="*")
 if __name__ == '__main__':
     import eventlet.wsgi
 
-    init_routes(app, socketio, log)
+    minio_service = MinioService(log)
+
+    init_routes(app, socketio, minio_service, log)
 
     print("Starting Orchestrator Service...")
     print("Registered routes:")
@@ -45,7 +47,6 @@ if __name__ == '__main__':
         redmine_agent_url=os.getenv("REDMINE_AGENT_URL"),
         db_connection_string=os.getenv("DB_CONNECTION_STRING"),
     )
-    minio_service = MinioService()
 
     port = int(os.getenv('PORT', 5001))
     print(f"Starting Orchestrator Service on port: {port}")

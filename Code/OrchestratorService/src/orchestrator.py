@@ -35,6 +35,7 @@ class _SessionState:
         self.message_id: str = message_id
         self.completion_event: Event = Event()
         self.thumbnail: str = "No thumbnail"
+        self.attachments: list[str] = []
         self.result: Optional[Tuple[str, str, str, str]] = None
         self.error: Optional[Exception] = None
         self.progress_callback: Optional[Callable[[WaitingStage, str], None]] = progress_callback
@@ -57,7 +58,7 @@ class Orchestrator(metaclass=Singleton):
         self.session_timeout = 60.0 # seconds
 
     def ask_system(self, sessionId: str, prompt: str,
-                   progress_callback: Optional[Callable[[WaitingStage, str], None]] = None) -> Tuple[str, str, str, str]:
+                   progress_callback: Optional[Callable[[WaitingStage, str], None]] = None, filenames: Optional[list[str]] = None) -> Tuple[str, str, str, str]:
 
         message_id = str(uuid.uuid4())
         session_state = _SessionState(
@@ -127,7 +128,7 @@ class Orchestrator(metaclass=Singleton):
                     "prompt": session_state.prompt,
                     "session_id": sessionId,
                     "conversation_id": sessionId,
-                    "message_id": session_state.message_id  # Use message_id from state
+                    "message_id": session_state.message_id,  # Use message_id from state
                 },
                 timeout=self.timeout
             )
@@ -185,7 +186,8 @@ class Orchestrator(metaclass=Singleton):
                 json={
                     "prompt": session_state.prompt,
                     "session_id": sessionId,
-                    "message_id": session_state.message_id
+                    "message_id": session_state.message_id,
+                    "attachments": session_state.attachments
                 },
                 timeout=self.timeout
             )

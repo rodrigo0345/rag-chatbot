@@ -13,11 +13,12 @@ class MinioService:
     _instance: Optional['MinioService'] = None
     _client: Optional[Minio] = None
 
-    def __init__(self):
+    def __init__(self, logger):
         """
         Initializes the Minio client.
         Credentials and endpoint are read from environment variables.
         """
+        self.logger = logger
         if MinioService._client:
             return  # Already initialized
 
@@ -29,6 +30,7 @@ class MinioService:
                 secret_key=os.environ['MINIO_SECRET_KEY'],
                 secure=os.environ.get('MINIO_SECURE', 'true').lower() == 'true'
             )
+            self.logger.info("Minio client initialized with endpoint: ", os.environ['MINIO_ENDPOINT'], " and bucket: ", self.bucket_name)
             # Ensure the bucket exists
             self._ensure_bucket_exists()
         except KeyError as e:
