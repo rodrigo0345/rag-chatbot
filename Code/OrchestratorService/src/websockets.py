@@ -1,9 +1,13 @@
 import uuid
+import datetime
+import base64
 import logging
 from flask import request, Flask
 from flask_socketio import SocketIO, emit
+
+from Code.OrchestratorService.src.minio_service import MinioService
 from Code.OrchestratorService.src.database_repository import DatabaseRepository
-from Code.OrchestratorService.src.orchestrator import Orchestrator # Kept this dependency
+from Code.OrchestratorService.src.orchestrator import Orchestrator, WaitingStage  # Kept this dependency
 
 def init_routes(app: Flask, socketio: SocketIO, log: logging.Logger):
 
@@ -50,10 +54,17 @@ def init_routes(app: Flask, socketio: SocketIO, log: logging.Logger):
             prompt = body.get('message')
             agent = body.get('agent')
             sessionId = body.get('session_id')
+            thumbnail = body.get('thumbnail')
             log.info(f"  - Agent: {agent}, SessionID: {sessionId}, Prompt: {prompt[:50]}...")
 
+            # save the thumbnail if not already present
+            result = database_repo.get_session_thumbnail(sessionId)
+            if result is None:
+                database_repo.save_session_thumbnail(sessionId, thumbnail)
+                log.info(f"  - Saved thumbnail for session {sessionId}")
+
             orchestrator: Orchestrator = Orchestrator.get()
-            orchestrator.global_agent_reply(sessionId, agent, prompt)
+            orchestrator.global_agent_reply(sessionId, agent, prompt, thumbnail)
 
             return {"status": "Global response received"}, 200
         except Exception as e:
@@ -85,6 +96,59 @@ def init_routes(app: Flask, socketio: SocketIO, log: logging.Logger):
             log.error(f"  - Error in /specializedresponse: {e}", exc_info=True)
             return {"status": "Error processing request"}, 500
 
+    @app.route('/sessions', methods=['GET'])
+    def handle_sessions():
+        log.info(f"HTTP [GET] /sessions received")
+        try:
+            sessions = database_repo.get_all_sessions()
+
+            # We must serialize BSON types (like datetime) for the JSON response
+            serialized_sessions = []
+            for session in sessions:
+                session['_id'] = str(session['_id'])  # Ensure _id is a string
+                thumbnail = database_repo.get_session_thumbnail(session['_id'])
+                session['thumbnail'] = thumbnail
+                if 'created_at' in session and isinstance(session['created_at'], datetime.datetime):
+                    session['created_at'] = session['created_at'].isoformat()
+                serialized_sessions.append(session)
+
+            return serialized_sessions, 200
+
+        except Exception as e:
+            log.error(f"  - Error in /sessions [GET]: {e}", exc_info=True)
+            return {"status": "Error processing request"}, 500
+
+    @app.route('/sessions/<string:session_id>/messages', methods=['GET'])
+    def get_session_messages(session_id: str):
+        """
+        Gets all messages for a specific session.
+        """
+        log.info(f"HTTP [GET] /sessions/{session_id}/messages received")
+        try:
+            thumbnail = database_repo.get_session_thumbnail(session_id)
+            if thumbnail is None:
+                thumbnail = "Just another chat"
+                log.error(f"  - No thumbnail for session {session_id}")
+
+            messages = database_repo.get_messages_for_session(session_id)
+
+            # Serialize datetime objects in messages
+            serialized_messages = []
+            for msg in messages:
+                if 'timestamp' in msg and isinstance(msg['timestamp'], datetime.datetime):
+                    msg['timestamp'] = msg['timestamp'].isoformat()
+                msg['thumbnail'] = thumbnail
+                serialized_messages.append(msg)
+
+            return serialized_messages, 200
+
+        except ValueError as ve:  # Raised by get_messages_for_session if not found
+            log.warning(f"  - Error in /sessions/{session_id}/messages: {ve}")
+            return {"status": f"Session {session_id} not found"}, 404
+        except Exception as e:
+            log.error(f"  - Error in /sessions/{session_id}/messages: {e}", exc_info=True)
+            return {"status": "Error processing request"}, 500
+
     @socketio.on('connect')
     def handle_connect():
         print(f"Socket client connected: {request.sid}") # Keep print for quick debug
@@ -97,8 +161,17 @@ def init_routes(app: Flask, socketio: SocketIO, log: logging.Logger):
         'data' is the JSON object sent from the client (e..g, { 'prompt': 'Hello' })
         """
         print(f"Prompt event received from {request.sid}") # Keep print for quick debug
-        sessionId = request.sid
-        messageId = uuid.uuid4().hex  # For error replies
+
+        # make sure the session exists
+        if (old_session := data.get('sessionId')) != None:
+            if not database_repo.get_session_thumbnail(data.get('sessionId')):
+                log.error(f"  - Session {data.get('sessionId')} does not exist.")
+                emit('error',
+                     {'message': "Invalid sessionId provided.", 'conversationId': data.get('sessionId'), 'messageId': None})
+                return
+
+        sessionId = request.sid if old_session is None else old_session
+        messageId = uuid.uuid4().hex
         log.info(f"Socket '@prompt' event from client: {sessionId}")
 
         if not isinstance(data, dict) or 'prompt' not in data:
@@ -108,6 +181,9 @@ def init_routes(app: Flask, socketio: SocketIO, log: logging.Logger):
             return
 
         prompt_text = data['prompt']
+        attachment_info = data.get('attachment')
+        attachment_object_name: str | None = None
+
         print(f"Prompt text: {prompt_text[:50]}...") # Keep print for quick debug
         log.info(f"  - Prompt: {prompt_text[:50]}...")
 
@@ -123,16 +199,51 @@ def init_routes(app: Flask, socketio: SocketIO, log: logging.Logger):
                 log.error(f"  - Failed to emit progress update to {sessionId}: {e}")
 
         try:
+            if attachment_info:
+                log.info(f"  - Received attachment: {attachment_info.get('filename')}")
+                send_progress_update(WaitingStage.PROCESSING, "Uploading attachment...")
+
+                # 1. Get the Minio Service
+                minio_service = MinioService.get()
+
+                # 2. Decode the file data.
+                # We assume the client sends Base64, which is common.
+                # A Base64 string looks like: "data:image/png;base64,iVBORw0KGgo..."
+                try:
+                    # Split the metadata from the actual data
+                    header, encoded_data = attachment_info['data'].split(',', 1)
+                    file_bytes = base64.b64decode(encoded_data)
+                    content_type = attachment_info.get('content_type', 'application/octet-stream')
+                    filename = attachment_info.get('filename', 'untitled')
+                except (ValueError, TypeError, base64.binascii.Error) as e:
+                    log.error(f"  - Invalid Base64 data received: {e}")
+                    emit('error',
+                         {'message': "Invalid file encoding.", 'conversationId': sessionId, 'messageId': messageId})
+                    return
+
+                # 3. Upload to MinIO
+                attachment_object_name = minio_service.upload_file(
+                    file_data=file_bytes,
+                    original_filename=filename,
+                    content_type=content_type
+                )
+                log.info(f"  - Attachment uploaded to MinIO: {attachment_object_name}")
+                send_progress_update(WaitingStage.PROCESSING, "Attachment processing complete.")
+
             orchestrator = Orchestrator.get()
             result_tuple = orchestrator.ask_system(sessionId, prompt_text, send_progress_update)
-            r_sessionId, r_messageId, r_message = result_tuple
+            r_sessionId, r_messageId, r_message, thumbnail = result_tuple
 
             log.info(f"  - Sending 'result' to {sessionId}: {r_message[:50]}...")
             emit('result',
-                 {'message': r_message, 'conversationId': r_sessionId, 'messageId': r_messageId})
+                 {'message': r_message, 'conversationId': r_sessionId, 'messageId': r_messageId, "thumbnail": thumbnail})
 
         except Exception as e:
             log.error(f"  - Exception processing prompt for {sessionId}: {e}", exc_info=True)
+            try:
+                database_repo.add_error_message_to_session(sessionId, messageId, prompt_text, str(e))
+            except Exception as db_e:
+                log.error(f"  - Failed to log error message to database for {sessionId}: {db_e}", exc_info=True)
             emit('error', {'message': str(e), 'conversationId': sessionId, 'messageId': messageId})
             return
 

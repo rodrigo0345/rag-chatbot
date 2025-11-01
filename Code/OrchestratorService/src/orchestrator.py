@@ -34,7 +34,8 @@ class _SessionState:
         self.prompt: str = original_prompt
         self.message_id: str = message_id
         self.completion_event: Event = Event()
-        self.result: Optional[Tuple[str, str, str]] = None
+        self.thumbnail: str = "No thumbnail"
+        self.result: Optional[Tuple[str, str, str, str]] = None
         self.error: Optional[Exception] = None
         self.progress_callback: Optional[Callable[[WaitingStage, str], None]] = progress_callback
 
@@ -56,7 +57,7 @@ class Orchestrator(metaclass=Singleton):
         self.session_timeout = 60.0 # seconds
 
     def ask_system(self, sessionId: str, prompt: str,
-                   progress_callback: Optional[Callable[[WaitingStage, str], None]] = None) -> Tuple[str, str, str]:
+                   progress_callback: Optional[Callable[[WaitingStage, str], None]] = None) -> Tuple[str, str, str, str]:
 
         message_id = str(uuid.uuid4())
         session_state = _SessionState(
@@ -148,7 +149,7 @@ class Orchestrator(metaclass=Singleton):
             log.info(f"Error in _ask_global_agent for {sessionId}: {e}")
             self._fail_session(session_state, e)
 
-    def global_agent_reply(self, sessionId: str, agent: str, prompt: str):
+    def global_agent_reply(self, sessionId: str, agent: str, prompt: str, thumbnail: str):
         session_state = self._safe_session_get(sessionId)
         if not session_state:
             log.warning(f"WARN: Received global_agent_reply for unknown/completed session: {sessionId}")
@@ -157,6 +158,8 @@ class Orchestrator(metaclass=Singleton):
         log.info(f"Global agent replied, forwarding to specialized agent: {agent}")
         session_state.stage = WaitingStage.WAITING_SPECIALIZED
         session_state.prompt = prompt  # Update prompt for the specialized agent
+        session_state.thumbnail = thumbnail
+
 
         if session_state.progress_callback:
             try:
@@ -214,7 +217,7 @@ class Orchestrator(metaclass=Singleton):
         log.info(f"Specialized agent replied, marking session as ready: {sessionId}")
         session_state.stage = WaitingStage.READY
 
-        session_state.result = (sessionId, session_state.message_id, response)
+        session_state.result = (sessionId, session_state.message_id, response, session_state.thumbnail)
 
         session_state.completion_event.set()
 

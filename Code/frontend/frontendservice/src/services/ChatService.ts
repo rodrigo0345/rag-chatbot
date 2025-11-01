@@ -5,25 +5,37 @@ import { io, Socket } from 'socket.io-client';
  */
 export interface Message {
   id: string; // Client-side unique ID
-  serverId?: string; // Server-side unique ID (for rating)
+  serverId?: string; // Server-side unique ID (message_id)
   content: string;
   context?: string | null; // For collapsible sources/context
   role: 'user' | 'assistant';
   timestamp: Date;
   isTyping?: boolean;
-  rating?: number | null; // UI state for rating
+  rating?: number | null; // UI state for rating (evaluation)
 }
 
 /**
- * ChatResponse - Represents the result of adding a user message.
+ * ChatSession - Represents a session from the history list
  */
-export interface ChatResponse {
-  message?: Message; // The user message that was added
-  success: boolean;
-  error?: string;
+export interface ChatSession {
+  _id: string;
+  created_at: string; // ISO string
+  thumbnail?: string; // <-- ADDED: For session summary
 }
 
-// --- NEW INTERFACE ---
+/**
+ * ServerHistoryItem - Represents the shape of the historical data
+ * based on the JSON provided.
+ */
+interface ServerHistoryItem {
+  agent: string;
+  evaluation: number;
+  message_id: string;
+  prompt: string;
+  question: string;
+  response: string;
+}
+
 /**
  * EvaluationStats - Represents the stats from the /stats endpoint
  */
@@ -31,21 +43,23 @@ export interface EvaluationStats {
   count: number;
   median: number | null;
 }
-// --- END NEW INTERFACE ---
 
 /**
- * Chat Service - Manages chat operations via Socket.IO
+ * Chat Service - Manages chat operations
  */
 export class ChatService {
   private messages: Message[] = [];
   private socket: Socket;
   private isProcessing = false;
-  private conversationId: string | null = null;
-  private socketId: string | null = null;
 
-  // --- State for the "in-progress" message ---
+  // --- NEW SESSION STATE ---
+  private socketId: string | null = null;
+  private activeSessionId: string | null = null; // The ID of the session being viewed
+  private isReadOnly = false; // True if viewing an old session
+  // --- END NEW SESSION STATE ---
+
   private currentTypingMessage: Message | null = null;
-  private processingTimeout: any = null; // To handle request timeouts
+  private processingTimeout: any = null;
 
   // --- Public Callbacks for UI ---
   public onMessageAdded: (message: Message) => void = () => {};
@@ -53,26 +67,41 @@ export class ChatService {
   public onProcessingStateChanged: (isProcessing: boolean) => void = () => {};
   public onConnectionStateChanged: (isConnected: boolean) => void = () => {};
   public onChatCleared: () => void = () => {};
+  // --- NEW CALLBACKS ---
+  public onReadOnlyStateChanged: (isReadOnly: boolean) => void = () => {};
+  public onActiveSessionChanged: (sessionId: string | null) => void = () => {};
+  public onSessionCreated: (session: ChatSession) => void = () => {}; // <-- ADDED
 
-  /**
-   * Initializes the chat service and connects to the Socket.IO server.
-   * @param serverUrl The URL of the Socket.IO server (e.g., 'http://localhost:5001')
-   */
+
   constructor(private serverUrl: string = 'http://localhost:5001') {
     this.socket = io(this.serverUrl, {
       transports: ['websocket', 'polling'],
+      autoConnect: false, // Don't connect immediately
     });
     this.initializeSocketListeners();
-    this.initializeChat();
+    this.connect(); // Manually connect
   }
 
   /**
-   * Sets up all Socket.IO event listeners.
+   * Manually connects the socket.
    */
+  public connect(): void {
+    if (this.socket.connected) return;
+    this.socket.connect();
+  }
+
   private initializeSocketListeners(): void {
     this.socket.on('connect', () => {
       this.socketId = this.socket.id;
-      this.conversationId = this.socket.id; // Use socketId as default conversationId
+
+      // If we are not in read-only mode, the new socket ID is our active session
+      if (!this.isReadOnly) {
+        this.activeSessionId = this.socket.id;
+        this.onActiveSessionChanged(this.activeSessionId);
+        // Load the initial welcome message for new sessions
+        this.initializeChat();
+      }
+
       console.log('Connected to server with ID:', this.socketId);
       this.onConnectionStateChanged(true);
     });
@@ -84,85 +113,99 @@ export class ChatService {
     this.socket.on('disconnect', (reason: string) => {
       console.log('Disconnected from server:', reason);
       this.onConnectionStateChanged(false);
-      this.stopProcessing(); // Clear processing state on disconnect
-      this.addLocalMessage(
-        'You have been disconnected. Please refresh to reconnect.',
-        'assistant',
-        true // Add as system message, don't show "AI" bubble
-      );
+      this.stopProcessing();
+      if (!this.isReadOnly) {
+        this.addLocalMessage(
+          'You have been disconnected. Please refresh to reconnect.',
+          'assistant',
+          true
+        );
+      }
     });
 
-    /**
-     * Handles the 'result' event from the server (successful AI response).
-     */
     this.socket.on(
       'result',
       (data: {
         message: string;
         conversationId: string;
         messageId: string;
+        thumbnail?: string; // <-- ADDED
       }) => {
         console.log('Received result:', data);
-        this.conversationId = data.conversationId;
+
+        // --- FIXED LOGIC: Detect new session by comparing server ID with client's active ID ---
+        if (this.activeSessionId !== data.conversationId && data.thumbnail) {
+          // This is a new session, inform the UI.
+          console.log('New session detected with thumbnail:', data.thumbnail);
+          this.onSessionCreated({
+            _id: data.conversationId,
+            created_at: new Date().toISOString(), // Use current time as it's new
+            thumbnail: data.thumbnail,
+          });
+        }
+        // --- END FIXED LOGIC ---
+
+        this.activeSessionId = data.conversationId;
+        this.onActiveSessionChanged(this.activeSessionId);
         this.stopProcessing();
 
-        // --- Parse message for context ---
         const [content, context] = this.parseMessageAndContext(data.message);
 
         if (this.currentTypingMessage) {
           this.currentTypingMessage.isTyping = false;
-          // --- Assign parsed content and context ---
           this.currentTypingMessage.content = content;
           this.currentTypingMessage.context = context;
           this.currentTypingMessage.timestamp = new Date();
-          // --- This is where the serverId is set ---
           this.currentTypingMessage.serverId = data.messageId;
           this.onMessageUpdated(this.currentTypingMessage);
           this.currentTypingMessage = null;
         } else {
-          // Fallback: add a new message if "typing" one doesn't exist
           this.addLocalMessage(content, 'assistant', false, data.messageId, context);
         }
       }
     );
 
-    /**
-     * Handles 'progress' events from the server
-     */
     this.socket.on(
       'progress',
       (data: { message: string; stage: string; messageId: string }) => {
         console.log('Received progress:', data);
         if (this.currentTypingMessage) {
-          // Update the content of the "typing" bubble with the real message
-          // We don't parse context here, only on the final 'result'
           this.currentTypingMessage.content = data.message;
           this.onMessageUpdated(this.currentTypingMessage);
         }
       }
     );
 
-    /**
-     * Handles the 'error' event from the server.
-     */
     this.socket.on(
       'error',
       (data: {
         message: string;
         conversationId: string;
         messageId: string;
+        thumbnail?: string; // <-- ADDED
       }) => {
         console.error('Received error:', data);
-        this.conversationId = data.conversationId;
+
+        // --- NEW LOGIC: Handle new session thumbnail on error (This logic was correct) ---
+        if (this.activeSessionId !== data.conversationId && data.thumbnail) {
+          // This is a new session, inform the UI.
+          this.onSessionCreated({
+            _id: data.conversationId,
+            created_at: new Date().toISOString(), // Use current time as it's new
+            thumbnail: data.thumbnail,
+          });
+        }
+        // --- END NEW LOGIC ---
+
+        this.activeSessionId = data.conversationId;
+        this.onActiveSessionChanged(this.activeSessionId);
         this.stopProcessing();
 
         const errorContent = data.message || 'Sorry, an unknown error occurred.';
-        // --- Parse error message for context ---
         const [content, context] = this.parseMessageAndContext(errorContent);
 
         if (this.currentTypingMessage) {
           this.currentTypingMessage.isTyping = false;
-          // --- Assign parsed content and context ---
           this.currentTypingMessage.content = content;
           this.currentTypingMessage.context = context;
           this.currentTypingMessage.timestamp = new Date();
@@ -170,47 +213,30 @@ export class ChatService {
           this.onMessageUpdated(this.currentTypingMessage);
           this.currentTypingMessage = null;
         } else {
-          // Fallback
           this.addLocalMessage(content, 'assistant', false, data.messageId, context);
         }
       }
     );
   }
 
-  /**
-   * --- Parses a message string for content and context ---
-   * Splits the message by "\n\nSources:" or "\n\nContext:"
-   */
   private parseMessageAndContext(fullMessage: string): [string, string | null] {
-    // Regex looks for \n\n followed by "Sources:" or "Context:" (case-insensitive)
-    // (.*?) captures the main content (non-greedy)
-    // (.*) captures the context (greedy)
-    // 's' flag makes '.' match newline characters
     const regex = /(.*?)(?:\n\n(?:Sources|Context):)(.*)/is;
     const match = fullMessage.match(regex);
-
     if (match) {
-      // match[1] is the content, match[2] is the context
       return [match[1].trim(), match[2].trim()];
     }
-
-    // No context found
     return [fullMessage, null];
   }
 
-  /**
-   * --- Simplified "thinking" process ---
-   */
   private startProcessing(): void {
     if (this.isProcessing) return;
     this.isProcessing = true;
     this.onProcessingStateChanged(true);
 
-    // 1. Add the initial "typing" message
     this.currentTypingMessage = {
       id: this.generateId(),
-      content: 'Contacting assistant...', // Simple initial message
-      context: null, // Typing message has no context
+      content: 'Contacting assistant...',
+      context: null,
       role: 'assistant',
       timestamp: new Date(),
       isTyping: true,
@@ -219,43 +245,31 @@ export class ChatService {
     this.messages.push(this.currentTypingMessage);
     this.onMessageAdded(this.currentTypingMessage);
 
-    // 2. Start a 60-second timeout (to match backend)
     clearTimeout(this.processingTimeout);
     this.processingTimeout = setTimeout(() => {
       console.warn('Chat request timed out after 60 seconds.');
-      if (!this.isProcessing) return; // Already stopped by a normal response
-
-      this.stopProcessing(); // Stop intervals, set isProcessing to false
-
-      // Update the "typing" message to show an error
+      if (!this.isProcessing) return;
+      this.stopProcessing();
       if (this.currentTypingMessage) {
         this.currentTypingMessage.isTyping = false;
         this.currentTypingMessage.content =
           'Sorry, the request timed out. Please try again.';
-        this.currentTypingMessage.context = null; // Error has no context
+        this.currentTypingMessage.context = null;
         this.currentTypingMessage.timestamp = new Date();
         this.onMessageUpdated(this.currentTypingMessage);
         this.currentTypingMessage = null;
       }
-    }, 60000); // 60 seconds
+    }, 60000);
   }
 
-  /**
-   * --- Stops the "thinking" process ---
-   */
   private stopProcessing(): void {
-    // Clear the 60-second timeout timer
     clearTimeout(this.processingTimeout);
     this.processingTimeout = null;
-
     if (!this.isProcessing) return;
     this.isProcessing = false;
     this.onProcessingStateChanged(false);
   }
 
-  /**
-   * Adds a welcome message if the chat is empty.
-   */
   private initializeChat(): void {
     if (this.messages.length === 0) {
       this.addLocalMessage(
@@ -265,27 +279,22 @@ export class ChatService {
     }
   }
 
-  /**
-   * --- Adds a message to the chat log locally ---
-   * Now accepts an optional context.
-   */
   private addLocalMessage(
     content: string,
     role: 'assistant' | 'user',
     isSystem = false,
-    serverId?: string, // Server's ID for this message
-    context: string | null = null // Context for the message
+    serverId?: string,
+    context: string | null = null
   ): Message {
     const localMessage: Message = {
       id: this.generateId(),
       serverId: serverId,
       content,
-      context: context, // Assign context
+      context: context,
       role,
       timestamp: new Date(),
-      // Use isTyping as a flag for system messages
       isTyping: isSystem,
-      rating: null, // Default rating
+      rating: null,
     };
     this.messages.push(localMessage);
     this.onMessageAdded(localMessage);
@@ -294,17 +303,19 @@ export class ChatService {
 
   // --- Public API ---
 
-  /**
-   * Get all messages.
-   */
   getMessages(): Message[] {
     return [...this.messages];
   }
 
-  /**
-   * Adds a user message and sends it to the server.
-   */
+  getActiveSessionId(): string | null {
+    return this.activeSessionId;
+  }
+
   addUserMessage(content: string): ChatResponse {
+    // --- MODIFICATION: Removed isReadOnly check ---
+    // if (this.isReadOnly) {
+    //   return { success: false, error: 'Cannot send messages in a read-only session.' };
+    // }
     if (!content.trim()) {
       return { success: false, error: 'Message content cannot be empty' };
     }
@@ -318,16 +329,16 @@ export class ChatService {
       return { success: false, error: 'Not connected to the chat server.' };
     }
 
-    // 1. Add the user's message locally (user messages have no context)
     const userMessage = this.addLocalMessage(content.trim(), 'user');
-
-    // 2. Start the "processing" state
     this.startProcessing();
 
-    // 3. Emit the 'prompt' event to the server.
     try {
-      console.log('Emitting prompt event:', { prompt: userMessage.content });
-      this.socket.emit('prompt', { prompt: userMessage.content });
+      // --- MODIFICATION: Send activeSessionId with the prompt ---
+      console.log('Emitting prompt event:', { prompt: userMessage.content, sessionId: this.activeSessionId });
+      this.socket.emit('prompt', {
+        prompt: userMessage.content,
+        sessionId: this.activeSessionId // Send the active session ID
+      });
     } catch (error) {
       this.stopProcessing();
       const err = error instanceof Error ? error.message : 'Socket emit error';
@@ -338,33 +349,27 @@ export class ChatService {
     return { message: userMessage, success: true };
   }
 
-  /**
-   * --- Sends a rating (1-5) via HTTP PUT ---
-   */
   public async rateMessage(
     messageId: string, // local client-side ID
     serverId: string, // server-side message ID
-    rating: number // (1-5)
+    rating: number
   ): Promise<void> {
-
-    // 1. Find the message in our local list
     const message = this.messages.find((m) => m.id === messageId);
     if (!message) {
       console.error('Cannot rate message: local message not found.');
       return;
     }
+    if (!this.activeSessionId) {
+      console.error('Cannot rate message: no active session ID.');
+      return;
+    }
 
-    // 2. Determine new rating (allow toggling off)
-    const oldRating = message.rating; // Store old rating for rollback
+    const oldRating = message.rating;
     const newRating = message.rating === rating ? null : rating;
-
-    // 3. Update the UI optimistically (right away)
     message.rating = newRating;
     this.onMessageUpdated(message);
 
-    // 4. Send the HTTP PUT request
     try {
-      // Using a generic endpoint. Assumes your server handles PUT at this route.
       const response = await fetch(
         `${this.serverUrl}/rate_message`,
         {
@@ -372,36 +377,25 @@ export class ChatService {
           headers: {
             'Content-Type': 'application/json',
           },
-          // --- BODY UPDATED ---
           body: JSON.stringify({
             message_id: serverId,
             evaluation: newRating,
-            session_id: this.conversationId || this.socketId
+            // --- FIX: Use the activeSessionId ---
+            session_id: this.activeSessionId
           }),
         }
       );
-
       if (!response.ok) {
-        // If the server returns an error, roll back the change
         throw new Error(`Server responded with ${response.status}`);
       }
-
       console.log(`Rating for ${serverId} successfully updated to ${newRating}`);
-      // Success! The optimistic update was correct.
-
     } catch (error) {
       console.error('Failed to submit rating:', error);
-      // --- Rollback on failure ---
-      // Revert the message rating to its original state
       message.rating = oldRating;
       this.onMessageUpdated(message);
     }
   }
 
-  // --- NEW METHOD ---
-  /**
-   * Fetches the evaluation stats from the /stats endpoint
-   */
   public async getEvaluationStats(): Promise<EvaluationStats> {
     try {
       const response = await fetch(`${this.serverUrl}/stats`, {
@@ -410,56 +404,160 @@ export class ChatService {
           'Content-Type': 'application/json',
         }
       });
+      if (!response.ok) {
+        throw new Error(`Server responded.g with ${response.status}`);
+      }
+      const data: EvaluationStats = await response.json();
+      return data;
+    } catch (error) {
+      console.error('Failed to fetch evaluation stats:', error);
+      return { count: 0, median: null };
+    }
+  }
 
+  // --- NEW SESSION METHODS ---
+
+  /**
+   * Fetches all sessions from the server.
+   */
+  public async getAllSessions(): Promise<ChatSession[]> {
+    try {
+      const response = await fetch(`${this.serverUrl}/sessions`, {
+        method: 'GET'
+      });
+      if (!response.ok) {
+        throw new Error(`Server responded with ${response.status}`);
+      }
+      const sessions: ChatSession[] = await response.json();
+      return sessions.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+    } catch (error) {
+      console.error('Failed to fetch sessions:', error);
+      return [];
+    }
+  }
+
+  /**
+   * Loads messages for a specific session and enters read-only mode.
+   */
+  public async loadSessionMessages(sessionId: string): Promise<void> {
+    try {
+      const response = await fetch(`${this.serverUrl}/sessions/${sessionId}/messages`, {
+        method: 'GET'
+      });
       if (!response.ok) {
         throw new Error(`Server responded with ${response.status}`);
       }
 
-      const data: EvaluationStats = await response.json();
-      return data;
+      // 1. Get the array of history items from the server
+      const historyItems: ServerHistoryItem[] = await response.json();
+
+      // Clear existing chat
+      this.messages = [];
+      this.onChatCleared();
+
+      // 2. Use flatMap to turn each item into two messages (user + assistant)
+      this.messages = historyItems.flatMap((item, index) => {
+        const baseTimestamp = new Date(); // No timestamp from server, using current time
+        const [assistantContent, assistantContext] = this.parseMessageAndContext(item.response);
+
+        const userMessage: Message = {
+          id: this.generateId(),
+          serverId: item.message_id,
+          content: item.question,
+          context: null,
+          role: 'user',
+          timestamp: new Date(baseTimestamp.getTime() + index * 2000), // Fabricate timestamp
+          isTyping: false,
+          rating: item.evaluation > 0 ? item.evaluation : null
+        };
+
+        const assistantMessage: Message = {
+          id: this.generateId(),
+          serverId: item.message_id,
+          content: assistantContent,
+          context: assistantContext,
+          role: 'assistant',
+          timestamp: new Date(baseTimestamp.getTime() + index * 2000 + 1000), // Fabricate timestamp
+          isTyping: false,
+          rating: item.evaluation > 0 ? item.evaluation : null
+        };
+
+        return [userMessage, assistantMessage];
+      });
+
+      // Update UI
+      this.messages.forEach(msg => this.onMessageAdded(msg));
+
+      // --- MODIFICATION: We still set this to true so the 'connect' handler
+      // doesn't overwrite our activeSessionId if the socket reconnects.
+      // The UI (Vue file) will be changed to ignore this flag for disabling input.
+      this.isReadOnly = true;
+      this.onReadOnlyStateChanged(true);
+      // --- END MODIFICATION ---
+
+      this.activeSessionId = sessionId;
+      this.onActiveSessionChanged(this.activeSessionId);
+      this.stopProcessing(); // Stop any active processing
 
     } catch (error) {
-      console.error('Failed to fetch evaluation stats:', error);
-      // Return a default/empty state on error
-      return { count: 0, median: null };
+      console.error(`Failed to load messages for session ${sessionId}:`, error);
     }
   }
-  // --- END NEW METHOD ---
 
   /**
-   * Clear all messages from the chat.
+   * Creates a new session.
+   * In this architecture, this means disconnecting and reconnecting the socket
+   * to get a new session ID from the backend.
    */
-  clearMessages(): void {
+  public startNewSession(): void {
+    // 1. Set state to non-read-only
+    this.isReadOnly = false;
+    this.onReadOnlyStateChanged(false);
+    this.activeSessionId = null; // Will be set on connect
+    this.onActiveSessionChanged(null);
+
+    // 2. Clear local messages
     this.messages = [];
     this.onChatCleared();
-    this.initializeChat();
+
+    // 3. Stop any processing
+    this.stopProcessing();
+
+    // 4. Disconnect and reconnect the socket
+    // This will trigger the 'connect' event, which will
+    // create the new session ID and call initializeChat().
+    this.socket.disconnect();
+    this.socket.connect();
   }
 
-  /**
-   * Get the total number of messages.
-   */
+  // --- END NEW SESSION METHODS ---
+
+
+  clearMessages(): void {
+    // This is now an alias for starting a new session
+    this.startNewSession();
+  }
+
   getMessageCount(): number {
     return this.messages.length;
   }
 
-  /**
-   * Check if the service is currently waiting for an AI response.
-   */
   isCurrentlyProcessing(): boolean {
     return this.isProcessing;
   }
 
-  /**
-   * Disconnects the socket client.
-   */
   disconnect(): void {
     this.socket.disconnect();
   }
 
-  /**
-   * Generate a simple unique ID for messages.
-   */
   private generateId(): string {
     return `msg_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
   }
+}
+
+// Helper type, not exported
+interface ChatResponse {
+  message?: Message;
+  success: boolean;
+  error?: string;
 }

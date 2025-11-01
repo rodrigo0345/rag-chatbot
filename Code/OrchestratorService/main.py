@@ -1,4 +1,7 @@
 import eventlet
+
+from .src.minio_service import MinioService
+
 eventlet.monkey_patch()
 
 from flask import Flask, request
@@ -18,9 +21,10 @@ load_dotenv()
 app = Flask(__name__)
 CORS(app, cors_allowed_origins="*")
 
-logging.basicConfig(level=logging.DEBUG, format='[%(asctime)s] %(levelname)s in %(module)s: %(message)s',
+logging.basicConfig(level=logging.WARNING, format='[%(asctime)s] %(levelname)s in %(module)s: %(message)s',
                     handlers=[logging.StreamHandler(sys.stdout)])
 log = logging.getLogger(__name__)
+log.setLevel(logging.DEBUG)
 
 socketio = SocketIO(app, cors_allowed_origins="*")
 
@@ -41,6 +45,7 @@ if __name__ == '__main__':
         redmine_agent_url=os.getenv("REDMINE_AGENT_URL"),
         db_connection_string=os.getenv("DB_CONNECTION_STRING"),
     )
+    minio_service = MinioService()
 
     port = int(os.getenv('PORT', 5001))
     print(f"Starting Orchestrator Service on port: {port}")
