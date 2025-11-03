@@ -11,8 +11,9 @@ from dotenv import load_dotenv
 
 from Code.specialistAgent.src.services.LLMClient import LLMClient
 from Code.specialistAgent.src.services.PineconeHandler import PineconeHandler
-from Code.specialistAgent.src.services.utils import loadInitialPrompt, loadGroupConfig, formatPrompt, sendWebhook
+from Code.specialistAgent.src.services.utils import loadInitialPrompt, loadGroupConfig, formatPrompt, sendWebhook, formatQuestionPrompt
 from Code.agentUtils.ChatRepository import ChatRepository
+from Code.specialistAgent.src.services.Minio import MinIOHandler
 
 from langchain_community.chat_message_histories import RedisChatMessageHistory
 
@@ -27,7 +28,11 @@ class Agent:
             'GATEWAY_URL': os.getenv("GATEWAY_URL"),
             'REDIS_PASSWORD': os.getenv("REDIS_PASSWORD"),
             'REDIS_PORT': os.getenv("REDIS_PORT"),
-            'REDIS_HOST': os.getenv("REDIS_HOST")
+            'REDIS_HOST': os.getenv("REDIS_HOST"),
+            'MINIO_ROOT_USER': os.getenv("MINIO_ROOT_USER"),
+            'MINIO_API_PORT': os.getenv("MINIO_API_PORT"),
+            'MINIO_BUCKET' : os.getenv("MINIO_BUCKET"),
+            'MINIO_PASSWORD': os.getenv("MINIO_ROOT_PASSWORD")
         }
 
         for k, v in self._env.items():
@@ -37,7 +42,11 @@ class Agent:
         self.globalOrchestratorPartialEndpoint = self._env['GATEWAY_URL'] + "/chat"
         self.groupConfig = loadGroupConfig("Code/specialistAgent/src/config/agentConfig.json", f"Agent_{agent_number}")
         self.contextPrompt = loadInitialPrompt(self.groupConfig["contextPrompt"])
-                    
+        self.aggregatorPrompt = loadInitialPrompt(self.groupConfig["aggregatorPrompt"])
+        self.attachmentPrompt = loadInitialPrompt(self.groupConfig["attachmentPrompt"])
+
+
+
         self.pineconeHandler = PineconeHandler(self._env['PINECONE_API_KEY'],
                                                self.groupConfig["indexName"],
                                                self.groupConfig["topK"],
@@ -48,6 +57,16 @@ class Agent:
         self.agent_name = self.groupConfig["indexName"]
 
         self.llmClient = LLMClient(self._env['GEMINI_API_KEY'])
+
+        self.minio_handler = MinIOHandler(
+            endpoint=f"localhost:{self._env["MINIO_API_PORT"]}",
+            access_key=self._env["MINIO_ROOT_USER"],
+            secret_key=self._env["MINIO_PASSWORD"],
+            bucket=self._env["MINIO_BUCKET"],
+            secure=False
+        )
+
+
         self.chat_db = ChatRepository()
 
         self.taskQueue = queue.Queue()
@@ -96,14 +115,14 @@ class Agent:
 
     def _process_queue(self):
         while True:
-            session_id, message_id, prompt, deep_search = self.taskQueue.get()
+            session_id, message_id, prompt, deep_search, attachments = self.taskQueue.get()
 
             try:
                 try:
                     print(f"[Worker] Processing request {session_id}")
 
                     print("[Worker] Going to submit question to LLM")
-                    response = self.submit_question(prompt, session_id, message_id, deep_search)
+                    response = self.submit_question(prompt, session_id, message_id, deep_search, attachments)
 
                     print(
                         f"[Worker] Sending response to {self.globalOrchestratorPartialEndpoint}/{session_id}/{message_id}"
@@ -128,19 +147,33 @@ class Agent:
                 print(f"[Worker] Super error handling request {session_id}/{message_id}: {super_error}")
 
 
-    def handle_request(self, session_id, message_id, prompt, deep_search):
-        self.taskQueue.put((session_id, message_id, prompt, deep_search))
+    def handle_request(self, session_id, message_id, prompt, deep_search, attachments):
+        self.taskQueue.put((session_id, message_id, prompt, deep_search, attachments))
         print(f"Task added to queue for request {session_id}/{message_id}")
 
 
-    def submit_question(self, prompt, session_id, message_id, deep_search):
+    def submit_question(self, prompt, session_id, message_id, deep_search, attachments:list[str]):
+        if attachments is not None:
+            questions = []
+            for attachment in attachments:
+                response = self.llmClient.generateQuestion(attachment,self.attachmentPrompt,self.minio_handler)
+                questions.append(response)
+
+            questionPrompt = formatQuestionPrompt(self.aggregatorPrompt,prompt,questions)
+            print(f"PEIXOOOTO :  \n {questionPrompt}")
+
+
+            prompt = self.llmClient.generateResponse(questionPrompt, False)
+            #fixme vale a pena substituir o prompt do user?
+
+
         context = self.pineconeHandler.query(prompt)
         eng_prompt = translators.translate_text(prompt, translator="google", from_language="pt", to_language="en")
         context += self.pineconeHandler.query(eng_prompt)
 
         user_history = self.get_chat_history(session_id)
         chat_history = self.process_history(user_history)
-        
+
         final_prompt = formatPrompt(self.contextPrompt, prompt, context, chat_history)
 
         print(f"\n\n{final_prompt}\n\n")

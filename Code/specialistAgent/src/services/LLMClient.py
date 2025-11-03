@@ -1,7 +1,9 @@
+import mimetypes
 import re
 import tiktoken
 from google import genai
 from google.genai import types
+from Code.specialistAgent.src.services.Minio import MinIOHandler
 
 class LLMClient:
     def __init__(self, apiKey):
@@ -24,8 +26,25 @@ class LLMClient:
 
         except Exception as e:
             raise Exception(e)
-        
-        
+
+    def generateQuestion(self, object_name: str, prompt: str, minio_handler: MinIOHandler) -> str:
+        file_bytes = minio_handler.get_attachment_bytes(object_name)
+        mime_type, _ = mimetypes.guess_type(object_name)
+
+        if not mime_type:
+            print(f"Não foi possível determinar o tipo MIME do ficheiro '{object_name}'.") #raise ValueError(f"Não foi possível determinar o tipo MIME do ficheiro '{object_name}'.")
+
+        file_data = {
+            'mime_type': mime_type,
+            'data': file_bytes
+        }
+
+        contents = [prompt, file_data]
+
+        ai_response = self.client.models.generate_content(model=self.model,contents=contents)
+
+        return ai_response.text
+
     def checkIfValidRequest(self, text: str) -> bool:    
         tokensUsed = self.countTokensUsed(text)
         maxNewTokens = 2048 

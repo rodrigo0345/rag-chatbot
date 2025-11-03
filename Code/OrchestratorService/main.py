@@ -1,8 +1,9 @@
 import eventlet
+eventlet.monkey_patch()
 
 from .src.minio_service import MinioService
 
-eventlet.monkey_patch()
+
 
 from flask import Flask, request
 from flask_cors import CORS

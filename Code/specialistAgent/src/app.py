@@ -10,7 +10,7 @@ def create_app(agent_number):
     app = Flask(__name__)
 
     # Basic config
-    app.config['DEBUG'] = False
+    app.config['DEBUG'] = True
     
     specialist_agent = Agent(agent_number)
 

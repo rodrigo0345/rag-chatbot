@@ -2,6 +2,8 @@
   "Agent_1": {
     "reasoningModel": false,
     "contextPrompt": "Code/specialistAgent/src/config/contextPrompt_1_3.txt",
+    "aggregatorPrompt":"Code/specialistAgent/src/config/aggregatorPrompt.txt" ,
+    "attachmentPrompt": "Code/specialistAgent/src/config/attachmentPrompt.txt" ,
     "indexName": "koha",
     "topK": 6,
     "targetThreshold": 0.7,
@@ -12,6 +14,8 @@
   "Agent_2": {
     "reasoningModel": false,
     "contextPrompt": "Code/specialistAgent/src/config/contextPrompt_1.txt",
+    "aggregatorPrompt":"Code/specialistAgent/src/config/aggregatorPrompt.txt" ,
+    "attachmentPrompt": "Code/specialistAgent/src/config/attachmentPrompt.txt" ,
     "indexName": "redmine",
     "topK": 4,
     "targetThreshold": 0.7,

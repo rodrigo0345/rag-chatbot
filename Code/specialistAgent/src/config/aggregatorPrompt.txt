@@ -1,0 +1,3 @@
+Combina as seguintes perguntas numa só, de forma natural e informativa, preservando a intenção de todas.
+A nova pergunta deve ser clara, em português de Portugal, e adequada para uma pesquisa num sistema RAG.
+
