@@ -12,3 +12,12 @@ ENV/
 env.bak/
 venv.bak/
 **/__pycache__/
+**/node_modules/
+/Code/frontend/frontendservice/node_modules/
+History/dump.rdb
+
+minio_data/
+mongo_chat_data
+redmine_history
+koha_history
+chat_history

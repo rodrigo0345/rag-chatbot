@@ -102,6 +102,9 @@ class KohaDocumentationHandler(SiteHandler):
 
         return found_issues
 
+    @override
+    def is_url_in_website(self, url: str) -> bool:
+        return "/en/" in url or "/pt/" in url
 
     def is_page_fully_loaded(self, driver: WebDriver) -> bool:
         return True

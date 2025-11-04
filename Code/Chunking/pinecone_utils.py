@@ -5,7 +5,7 @@ from pinecone import Pinecone , ServerlessSpec
 from dotenv import load_dotenv
 from sentence_transformers import SentenceTransformer
 
-def get_pinecone_connection(db_name):
+def get_pinecone_connection(db_name, debug=True):
     """Configure Pinecone connection."""
     load_dotenv()
 
@@ -22,7 +22,9 @@ def get_pinecone_connection(db_name):
             metric='cosine',
             spec=ServerlessSpec(cloud='aws', region='us-east-1')
         )
-        print("Database created.")
+
+        if debug:
+            print("Database created.")
 
     return pc.Index(db_name)
 
@@ -38,17 +40,21 @@ def remove_pinecone_db(db_name):
     if db_name in pc.list_indexes().names():
         pc.delete_index(db_name)
 
-def pinecone_upload(db_name,file_name,chunks):
-    print("Loading Sentence Transformer...")
-    model = SentenceTransformer('all-MiniLM-L6-v2')
-    print("Model Loaded")
+def pinecone_upload(index,file_name,chunks, model=None, debug=True):
+    if debug:
+        print("Loading Sentence Transformer...")
 
-    index = get_pinecone_connection(db_name)
+    if model is None:
+        model = SentenceTransformer('all-MiniLM-L6-v2')
 
-    print(f"A preparar {len(chunks)} chunks para o upsert...")
+    if debug:
+        print("Model Loaded")
+
+    if debug:
+        print(f"A preparar {len(chunks)} chunks para o upsert...")
+
     vectors_to_upsert = []
     duplicate_count = 0
-
 
     for chunk in chunks:
         embedding = model.encode(chunk).tolist()
@@ -62,7 +68,7 @@ def pinecone_upload(db_name,file_name,chunks):
         is_duplicate = False
         if query_result['matches']:
             top_match_score = query_result['matches'][0]['score']
-            if top_match_score > 0.999:
+            if top_match_score > 0.980:
                 is_duplicate = True
 
         if is_duplicate:
@@ -78,7 +84,7 @@ def pinecone_upload(db_name,file_name,chunks):
             'metadata': metadata
         })
 
-    if not vectors_to_upsert:
+    if not vectors_to_upsert and debug:
         print("Nenhum chunk novo para adicionar.")
         print(f"Total de duplicados encontrados e ignorados: {duplicate_count}")
         return
@@ -89,4 +95,5 @@ def pinecone_upload(db_name,file_name,chunks):
         batch = vectors_to_upsert[i:i + batch_size]
         index.upsert(vectors=batch)
 
-    print("End of upload")
+    if debug:
+        print("End of upload")

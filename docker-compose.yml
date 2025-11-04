@@ -1,0 +1,202 @@
+# Define a single network for all services to share
+networks:
+  app-network:
+    driver: bridge
+
+services:
+    koha-chat-history:
+        image: redis:6.2-alpine
+        container_name: koha-chat-history
+        restart: always
+        env_file: .env
+        ports:
+          - '${KOHA_REDIS_PORT}:6379'
+        command: redis-server --save 20 1 --loglevel warning --requirepass ${KOHA_REDIS_PASSWORD}
+        volumes:
+            - ./koha_history:/data
+        networks:
+            - app-network
+
+    redmine-chat-history:
+      image: redis:6.2-alpine
+      container_name: redmine-chat-history
+      restart: always
+      env_file: .env
+      ports:
+        - '${REDMINE_REDIS_PORT}:6379'
+      command: redis-server --save 20 1 --loglevel warning --requirepass ${REDMINE_REDIS_PASSWORD}
+      volumes:
+        - ./redmine_history:/data
+      networks:
+        - app-network
+
+    frontend:
+        image: keep:frontend
+        container_name: frontend
+        restart: always
+        volumes:
+          - ./Code/frontend/frontendservice/src:/app/src
+        ports:
+          - '${FRONTEND_PORT}:5173'
+        networks:
+          - app-network
+        depends_on:
+          - orchestrator
+
+    koha-specialist-agent:
+        image: keep:specialistagent
+        container_name: koha-specialist-agent
+        env_file: .env
+        environment:
+            - AGENT_NUMBER=${KOHA_AGENT_NUMBER}
+            - GEMINI_API_KEY=${SPECIALIST_GEMINI_API_KEY}
+            - GATEWAY_URL=${ORCHESTRATOR_URL}
+            - REDIS_PORT=${INTERNAL_REDIS_PORT}
+            - REDIS_PASSWORD=${KOHA_REDIS_PASSWORD}
+            - REDIS_HOST=${KOHA_REDIS_HOST}
+            - MONGO_URI=${MONGO_URI}
+            - MONGO_DB=${MONGO_DB}
+            - MINIO_ENDPOINT=minio:9000
+            - MINIO_ACCESS_KEY=${MINIO_ROOT_USER}
+            - MINIO_SECRET_KEY=${MINIO_ROOT_PASSWORD}
+            - MINIO_BUCKET=${MINIO_BUCKET}
+            - MINIO_SECURE=false
+        ports:
+            - "${KOHA_AGENT_PORT}:3001"
+        volumes:
+            - ./Code/specialistAgent/src/data:/app/src/data
+            - ./Code/specialistAgent/src/config:/app/src/config
+        networks:
+            - app-network
+        depends_on:
+            - koha-chat-history
+            - mongo
+            - minio
+
+    redmine-specialist-agent:
+        image: keep:specialistagent
+        container_name: redmine-specialist-agent
+        env_file: .env
+        environment:
+            - AGENT_NUMBER=${REDMINE_AGENT_NUMBER}
+            - GEMINI_API_KEY=${SPECIALIST_GEMINI_API_KEY}
+            - GATEWAY_URL=${ORCHESTRATOR_URL}
+            - REDIS_PORT=${INTERNAL_REDIS_PORT}
+            - REDIS_PASSWORD=${REDMINE_REDIS_PASSWORD}
+            - REDIS_HOST=${REDMINE_REDIS_HOST}
+            - MONGO_URI=${MONGO_URI}
+            - MONGO_DB=${MONGO_DB}
+            - MINIO_ENDPOINT=minio:9000
+            - MINIO_ACCESS_KEY=${MINIO_ROOT_USER}
+            - MINIO_SECRET_KEY=${MINIO_ROOT_PASSWORD}
+            - MINIO_BUCKET=${MINIO_BUCKET}
+            - MINIO_SECURE=false
+        ports:
+            - "${REDMINE_AGENT_PORT}:3002"
+        networks:
+            - app-network
+        depends_on:
+            - redmine-chat-history
+            - mongo
+            - minio
+
+    mongo:
+      image: mongo:latest
+      ports:
+        - "${MONGO_PORT}:27017"
+      container_name: mongo
+      healthcheck:
+        test: echo 'db.runCommand("ping").ok' | mongosh --quiet
+        interval: 10s      # Check every 10 seconds
+        timeout: 10s       # Wait up to 10 seconds for the check to complete
+        retries: 5         # Try 5 times before marking as unhealthy
+        start_period: 40s  # Give MongoDB 40 seconds to start up before the first check
+      command: [ "--replSet", "rs0" ]
+      networks:
+        - app-network
+      volumes:
+        - ./mongo_chat_data:/data/db
+
+    mongo-init:
+      image: mongo:latest
+      depends_on:
+        - mongo
+      volumes:
+        - ./mongo-init.sh:/scripts/mongo-init.sh
+      entrypoint: [ "bash", "/scripts/mongo-init.sh" ]
+      networks:
+        - app-network
+
+    global-agent:
+          image: keep:globalagent
+          container_name: global-agent
+          ports:
+              - "${GLOBAL_AGENT_PORT}:5010"
+          env_file:
+              - .env
+          environment:
+              - PORT=${INTERNAL_GLOBAL_AGENT_PORT}
+              - API_KEY=${GLOBAL_AGENT_GEMINI_API_KEY}
+              - API_URL=${ORCHESTRATOR_URL}/${GLOBAL_ORCHESTRATOR_CALLBACK_PATH}
+              - MONGO_URI=${MONGO_URI}
+              - MONGO_DB=${MONGO_DB}
+          networks:
+              - app-network
+          depends_on:
+              mongo:
+                  condition: service_healthy
+
+    orchestrator:
+        image: keep:orchestrator
+        container_name: orchestrator
+        ports:
+            - "${ORCHESTRATOR_PORT}:5001"
+        env_file:
+            - .env
+        environment:
+            - PORT=${INTERNAL_ORCHESTRATOR_PORT}
+            - GLOBAL_AGENT_URL=${GLOBAL_AGENT_INTERNAL_URL}
+            - KOHA_AGENT_URL=${KOHA_AGENT_INTERNAL_URL}
+            - REDMINE_AGENT_URL=${REDMINE_AGENT_INTERNAL_URL}
+            - MONGO_URI=${MONGO_URI}
+            - MONGO_DB=${MONGO_DB}
+            - MINIO_ENDPOINT=minio:9000
+            - MINIO_ACCESS_KEY=${MINIO_ROOT_USER}
+            - MINIO_SECRET_KEY=${MINIO_ROOT_PASSWORD}
+            - MINIO_BUCKET=${MINIO_BUCKET}
+            - MINIO_SECURE=false
+        volumes:
+            - ./Code/OrchestratorService/src:/app/Code/OrchestratorService/src
+        networks:
+            - app-network
+        depends_on:
+            global-agent:
+                condition: service_started
+            koha-specialist-agent:
+                condition: service_started
+            redmine-specialist-agent:
+                condition: service_started
+
+    minio:
+        image: minio/minio
+        container_name: minio
+        restart: always
+        env_file: .env
+        environment:
+          - MINIO_ROOT_USER=${MINIO_ROOT_USER}
+          - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD}
+          - MINIO_BUCKET=${MINIO_BUCKET}
+        ports:
+          - "${MINIO_API_PORT}:9000"
+          - "${MINIO_CONSOLE_PORT}:9001"
+        volumes:
+          - ./minio_data:/data
+        networks:
+          - app-network
+        command: server /data --console-address ":9001"
+        healthcheck:
+          test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+          interval: 10s
+          timeout: 10s
+          retries: 5
+          start_period: 30s
