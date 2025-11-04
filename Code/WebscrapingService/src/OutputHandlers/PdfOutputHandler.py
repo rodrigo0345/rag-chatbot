@@ -26,6 +26,43 @@ class HorizontalRule(Flowable):
 
 class PdfOutputHandler(OutputHandler):
 
+    def _escape_xml_chars(self, text: str) -> str:
+        """
+        Escape XML special characters that break ReportLab's parser.
+        Only called when we detect an XML parsing error.
+        """
+        text = text.replace('&', '&amp;')
+        text = text.replace('<', '&lt;')
+        text = text.replace('>', '&gt;')
+        return text
+
+    def _create_paragraph_safe(self, text: str, style, context: str = ""):
+        """
+        Create a Paragraph, retrying with XML escaping if parsing fails.
+        
+        Args:
+            text: The text content for the paragraph
+            style: The ReportLab style to use
+            context: Description of what this paragraph contains (for logging)
+        """
+        try:
+            return Paragraph(text, style)
+        except ValueError as e:
+            # Check if it's an XML parsing error
+            if 'paraparser' in str(e) or 'unclosed tags' in str(e) or 'syntax error' in str(e):
+                self._logger.warning(f"XML parsing error in {context}, retrying with escaping: {str(e)[:100]}")
+                # Retry with escaped text
+                escaped_text = self._escape_xml_chars(text)
+                try:
+                    return Paragraph(escaped_text, style)
+                except Exception as retry_error:
+                    self._logger.error(f"Failed to create paragraph even after escaping {context}: {retry_error}")
+                    # Last resort: return a paragraph with error message
+                    return Paragraph(f"[Content rendering error: {context}]", style)
+            else:
+                # Not an XML error, re-raise
+                raise
+
     def generate_report(self, issues_to_process: List[FormattedIssue], output_prefix: str):
 
         if not self._engine:
@@ -57,23 +94,32 @@ class PdfOutputHandler(OutputHandler):
         story: list = [Paragraph(f"Issue Report - {timestamp}", title_style), Spacer(1, 0.25 * inch)]
 
         for issue in issues_to_process:
-            clean_question = text_maker.handle(issue.question).replace('\n', '<br/>')
-            clean_answer = text_maker.handle(issue.answer).replace('\n', '<br/>')
+            # Process text with html2text, then convert newlines to <br/>
+            plain_question = text_maker.handle(issue.question)
+            plain_answer = text_maker.handle(issue.answer)
+            
+            clean_question = plain_question.replace('\n', '<br/>')
+            clean_answer = plain_answer.replace('\n', '<br/>')
 
-            story.append(Paragraph(f"Title: {issue.title}", heading1_style))
+            # Use safe paragraph creation that handles XML errors
+            story.append(self._create_paragraph_safe(f"Title: {issue.title}", heading1_style, "title"))
             story.append(Spacer(1, 0.1 * inch))
 
-            story.append(Paragraph(f"<b>URL:</b> {issue.url}", code_style))
-            story.append(Paragraph(f"<b>Date:</b> {issue.date}", body_style))
-            story.append(Paragraph(f"<b>Type:</b> {getattr(issue.type, 'name', str(issue.type))}", body_style))
+            story.append(self._create_paragraph_safe(f"<b>URL:</b> {issue.url}", code_style, "URL"))
+            story.append(self._create_paragraph_safe(f"<b>Date:</b> {issue.date}", body_style, "date"))
+            story.append(self._create_paragraph_safe(
+                f"<b>Type:</b> {getattr(issue.type, 'name', str(issue.type))}", 
+                body_style, 
+                "type"
+            ))
             story.append(Spacer(1, 0.2 * inch))
 
             story.append(Paragraph("Question:", heading2_style))
-            story.append(Paragraph(clean_question, body_style))
+            story.append(self._create_paragraph_safe(clean_question, body_style, "question"))
             story.append(Spacer(1, 0.2 * inch))
 
             story.append(Paragraph("Answer:", heading2_style))
-            story.append(Paragraph(clean_answer, body_style))
+            story.append(self._create_paragraph_safe(clean_answer, body_style, "answer"))
 
             story.append(Spacer(1, 0.25 * inch))
             story.append(HorizontalRule())

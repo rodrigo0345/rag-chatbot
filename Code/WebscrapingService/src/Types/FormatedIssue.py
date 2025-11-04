@@ -5,6 +5,7 @@ class IssueType(enum.Enum):
     BUG = "bug"
     DOCUMENTATION = "documentation"
     MARC_FIELD = "marc_field"
+    REDMINE_ISSUE = "redmine_issue"
 
 @dataclass
 class FormattedIssue:
