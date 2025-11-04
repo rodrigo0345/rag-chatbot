@@ -22,6 +22,8 @@ class LLMClient:
                 )
 
             response = self.client.models.generate_content(model=self.model,contents=prompt, config=config)
+
+            print("Response:", response.text)
             return response.text
 
         except Exception as e:

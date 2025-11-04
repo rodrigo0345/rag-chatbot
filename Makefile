@@ -12,8 +12,8 @@ orchestrator:
 	docker build -t keep:orchestrator -f ./Code/OrchestratorService/Dockerfile .
 
 specialist:
-	docker build -t keep:specialistagent -f ./Code/specialistAgent/Dockerfile .
-
+	# Make sure that the model specified here is the same as the one specified in the .env file
+	docker build --build-arg EMBEDDING_MODEL="intfloat/multilingual-e5-large" -t keep:specialistagent -f ./Code/specialistAgent/Dockerfile .
 clean:
 	@echo "Removing built images..."
 	-docker rmi keep:frontend keep:globalagent keep:orchestrator keep:specialistagent || true

@@ -14,9 +14,10 @@ message_id = "2977aa69-677a-4a43-b6bf-2bec697531d7"
 # agent.handleRequest(session_id, prompt)
 # time.sleep(100)
 
-deep_search=True
+deep_search = True
+attachments = []
 
 while True:
     prompt = input("Qual a sua pergunta? > ")
-    agent.handle_request(session_id, message_id, prompt, deep_search)
+    agent.handle_request(session_id, message_id, prompt, deep_search, attachments)
     time.sleep(20)

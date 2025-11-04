@@ -1,4 +1,6 @@
 import json
+
+from dotenv import load_dotenv
 from pinecone import Pinecone, ServerlessSpec
 import os
 
@@ -7,16 +9,21 @@ from sentence_transformers import SentenceTransformer
 
 class PineconeHandler:
     def __init__(self, apiKey, indexName, topK, targetThreshold, minimumThreshold, maxHierarchyLevel):
+        load_dotenv()
+
         # Pinecone config
         self.pc = Pinecone(api_key=apiKey)
         self.indexName = indexName
-        self.dimension = 384
 
         self.targetThreshold = targetThreshold
         self.minimumThreshold=minimumThreshold
         self.maxHierarchyLevel=maxHierarchyLevel
         self.topK=topK
         self.index = self.getIndex()
+
+        print("Loading Sentence Transformer...")
+        self._model = SentenceTransformer(os.getenv("EMBEDDING_MODEL"))
+        print("Model Loaded")
 
     def getIndex(self):
         existingIndexes = [index["name"] for index in self.pc.list_indexes()]
@@ -25,7 +32,7 @@ class PineconeHandler:
             print("Index not found. Creating it...")
             self.pc.create_index(
                 name=self.indexName,
-                dimension=self.dimension,
+                dimension=self._model.get_sentence_embedding_dimension(),
                 metric="cosine",
                 spec=ServerlessSpec(cloud="aws", region="us-east-1")
             )
@@ -34,8 +41,7 @@ class PineconeHandler:
 
     # Query the index 
     def query(self, queryText):
-        model = SentenceTransformer('all-MiniLM-L6-v2')
-        query_embedding = model.encode(queryText).tolist()
+        query_embedding = self._model.encode(queryText).tolist()
 
         finalResults = []
 

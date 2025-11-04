@@ -56,11 +56,12 @@ services:
             - REDIS_HOST=${KOHA_REDIS_HOST}
             - MONGO_URI=${MONGO_URI}
             - MONGO_DB=${MONGO_DB}
-            - MINIO_ENDPOINT=minio:9000
+            - MINIO_ENDPOINT=${MINIO_ENDPOINT}
             - MINIO_ACCESS_KEY=${MINIO_ROOT_USER}
             - MINIO_SECRET_KEY=${MINIO_ROOT_PASSWORD}
             - MINIO_BUCKET=${MINIO_BUCKET}
-            - MINIO_SECURE=false
+            - MINIO_SECURE=${MINIO_SECURE}
+            - EMBEDDING_MODEL=${EMBEDDING_MODEL:-all-MiniLM-L6-v2}
         ports:
             - "${KOHA_AGENT_PORT}:3001"
         volumes:
@@ -86,11 +87,11 @@ services:
             - REDIS_HOST=${REDMINE_REDIS_HOST}
             - MONGO_URI=${MONGO_URI}
             - MONGO_DB=${MONGO_DB}
-            - MINIO_ENDPOINT=minio:9000
+            - MINIO_ENDPOINT=${MINIO_ENDPOINT}
             - MINIO_ACCESS_KEY=${MINIO_ROOT_USER}
             - MINIO_SECRET_KEY=${MINIO_ROOT_PASSWORD}
             - MINIO_BUCKET=${MINIO_BUCKET}
-            - MINIO_SECURE=false
+            - MINIO_SECURE=${MINIO_SECURE}
         ports:
             - "${REDMINE_AGENT_PORT}:3002"
         networks:
@@ -160,11 +161,11 @@ services:
             - REDMINE_AGENT_URL=${REDMINE_AGENT_INTERNAL_URL}
             - MONGO_URI=${MONGO_URI}
             - MONGO_DB=${MONGO_DB}
-            - MINIO_ENDPOINT=minio:9000
+            - MINIO_ENDPOINT=${MINIO_ENDPOINT}
             - MINIO_ACCESS_KEY=${MINIO_ROOT_USER}
             - MINIO_SECRET_KEY=${MINIO_ROOT_PASSWORD}
             - MINIO_BUCKET=${MINIO_BUCKET}
-            - MINIO_SECURE=false
+            - MINIO_SECURE=${MINIO_SECURE}
         volumes:
             - ./Code/OrchestratorService/src:/app/Code/OrchestratorService/src
         networks:

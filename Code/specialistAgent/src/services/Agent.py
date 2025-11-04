@@ -154,7 +154,7 @@ class Agent:
 
 
     def submit_question(self, prompt, session_id, message_id, deep_search, attachments:list[str]):
-        if attachments is not None:
+        if attachments is not None and len(attachments) > 0:
             questions = []
             for attachment in attachments:
                 response = self.llmClient.generateQuestion(attachment,self.attachmentPrompt,self.minio_handler)
