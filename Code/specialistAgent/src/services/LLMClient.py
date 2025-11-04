@@ -31,17 +31,21 @@ class LLMClient:
         file_bytes = minio_handler.get_attachment_bytes(object_name)
         mime_type, _ = mimetypes.guess_type(object_name)
 
+        print("Mime Type:", mime_type)
+
         if not mime_type:
-            print(f"Não foi possível determinar o tipo MIME do ficheiro '{object_name}'.") #raise ValueError(f"Não foi possível determinar o tipo MIME do ficheiro '{object_name}'.")
+            print(f"Não foi possível determinar o tipo MIME do ficheiro '{object_name}'.")
+            mime_type = "image/png"  # default to PNG if can't determine
 
-        file_data = {
-            'mime_type': mime_type,
-            'data': file_bytes
-        }
+        contents = [
+            types.Part.from_bytes(
+                data=file_bytes,
+                mime_type=mime_type,
+            ),
+            prompt
+        ]
 
-        contents = [prompt, file_data]
-
-        ai_response = self.client.models.generate_content(model=self.model,contents=contents)
+        ai_response = self.client.models.generate_content(model=self.model, contents=contents)
 
         return ai_response.text
 

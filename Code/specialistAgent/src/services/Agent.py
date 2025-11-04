@@ -29,10 +29,11 @@ class Agent:
             'REDIS_PASSWORD': os.getenv("REDIS_PASSWORD"),
             'REDIS_PORT': os.getenv("REDIS_PORT"),
             'REDIS_HOST': os.getenv("REDIS_HOST"),
-            'MINIO_ROOT_USER': os.getenv("MINIO_ROOT_USER"),
-            'MINIO_API_PORT': os.getenv("MINIO_API_PORT"),
-            'MINIO_BUCKET' : os.getenv("MINIO_BUCKET"),
-            'MINIO_PASSWORD': os.getenv("MINIO_ROOT_PASSWORD")
+            'MINIO_ACCESS_KEY': os.getenv("MINIO_ROOT_USER"),
+            'MINIO_PASSWORD': os.getenv("MINIO_ROOT_PASSWORD"),
+            'MINIO_ENDPOINT':os.getenv('MINIO_ENDPOINT'),
+            'MINIO_BUCKET': os.getenv('MINIO_BUCKET'),
+            'MINIO_SECURE': os.getenv('MINIO_SECURE')
         }
 
         for k, v in self._env.items():
@@ -59,11 +60,11 @@ class Agent:
         self.llmClient = LLMClient(self._env['GEMINI_API_KEY'])
 
         self.minio_handler = MinIOHandler(
-            endpoint=f"localhost:{self._env["MINIO_API_PORT"]}",
-            access_key=self._env["MINIO_ROOT_USER"],
+            endpoint=self._env["MINIO_ENDPOINT"],
+            access_key=self._env["MINIO_ACCESS_KEY"],
             secret_key=self._env["MINIO_PASSWORD"],
             bucket=self._env["MINIO_BUCKET"],
-            secure=False
+            secure=self._env.get("MINIO_SECURE", "False").lower() in ('true', '1')
         )
 
 
@@ -160,7 +161,7 @@ class Agent:
                 questions.append(response)
 
             questionPrompt = formatQuestionPrompt(self.aggregatorPrompt,prompt,questions)
-            print(f"PEIXOOOTO :  \n {questionPrompt}")
+            print(f"PROMPT GENERATED :  \n {questionPrompt}")
 
 
             prompt = self.llmClient.generateResponse(questionPrompt, False)
