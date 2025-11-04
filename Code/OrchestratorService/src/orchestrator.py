@@ -65,6 +65,10 @@ class Orchestrator(metaclass=Singleton):
             original_prompt=prompt,
             message_id=message_id,
             progress_callback=progress_callback)
+            
+        # Set the attachments if provided  #TODO: check if this is correct
+        if filenames:
+            session_state.attachments = filenames
 
         with self.sessions_lock:
             if sessionId in self.sessions:
