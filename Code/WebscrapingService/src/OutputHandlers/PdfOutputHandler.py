@@ -64,7 +64,7 @@ class PdfOutputHandler(OutputHandler):
                 raise
 
     def generate_report(self, issues_to_process: List[FormattedIssue], output_prefix: str):
-
+        
         if not self._engine:
             raise RuntimeError("HTML2Text engine is not defined")
 
@@ -114,12 +114,26 @@ class PdfOutputHandler(OutputHandler):
             ))
             story.append(Spacer(1, 0.2 * inch))
 
-            story.append(Paragraph("Question:", heading2_style))
-            story.append(self._create_paragraph_safe(clean_question, body_style, "question"))
-            story.append(Spacer(1, 0.2 * inch))
+            # NEW: Render differently based on IssueType
+            from ..Types.FormatedIssue import IssueType
+            
+            if issue.type == IssueType.DOCUMENTATION:
+                # Documentation format: Metadata + Content (no "Overview")
+                story.append(Paragraph("Metadata:", heading2_style))
+                story.append(self._create_paragraph_safe(clean_question, body_style, "metadata"))
+                story.append(Spacer(1, 0.2 * inch))
+                
+                story.append(Paragraph("Content:", heading2_style))
+                story.append(self._create_paragraph_safe(clean_answer, body_style, "content"))
+            
+            else:
+                # Q&A format for issues/bugs
+                story.append(Paragraph("Question:", heading2_style))
+                story.append(self._create_paragraph_safe(clean_question, body_style, "question"))
+                story.append(Spacer(1, 0.2 * inch))
 
-            story.append(Paragraph("Answer:", heading2_style))
-            story.append(self._create_paragraph_safe(clean_answer, body_style, "answer"))
+                story.append(Paragraph("Answer:", heading2_style))
+                story.append(self._create_paragraph_safe(clean_answer, body_style, "answer"))
 
             story.append(Spacer(1, 0.25 * inch))
             story.append(HorizontalRule())
@@ -127,4 +141,38 @@ class PdfOutputHandler(OutputHandler):
 
         # Generate the PDF
         doc.build(story)
+        
+        # NEW: Add URL metadata after building (using PyPDF2)
+        try:
+            if issues_to_process and hasattr(issues_to_process[0], 'url'):
+                import PyPDF2
+                from pathlib import Path
+                
+                pdf_path = Path(filename)
+                reader = PyPDF2.PdfReader(str(pdf_path))
+                writer = PyPDF2.PdfWriter()
+                
+                # Copy all pages
+                for page in reader.pages:
+                    writer.add_page(page)
+                
+                # Get existing metadata and add URL
+                metadata = reader.metadata or {}
+                metadata_dict = {key: metadata[key] for key in metadata if key}
+                metadata_dict['/URL'] = issues_to_process[0].url
+                
+                # Update metadata
+                writer.add_metadata(metadata_dict)
+                
+                # Write to temp file then replace
+                temp_path = pdf_path.with_suffix('.tmp')
+                with open(temp_path, 'wb') as f:
+                    writer.write(f)
+                temp_path.replace(pdf_path)
+                
+                self._logger.debug(f"Added URL metadata: {issues_to_process[0].url}")
+        
+        except Exception as e:
+            self._logger.warning(f"Failed to add URL metadata to PDF: {e}")
+        
         self._logger.debug(f"Successfully generated report for {len(issues_to_process)} issues.")
