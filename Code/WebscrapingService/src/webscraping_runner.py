@@ -3,7 +3,7 @@ from logging import Logger, getLogger
 import signal
 import sys
 
-from Code.WebscrapingService.src.SiteHandlers import RedmineIssuesHandler, KohaDocumentationHandler
+from Code.WebscrapingService.src.SiteHandlers import RedmineApiHandler, KohaDocumentationHandler
 from .OutputHandlers import PdfOutputHandler
 from .Scraper import Scrapper
 from .SiteHandlers.KohaGithubIssuesHandler import KohaGithubIssuesHandler
@@ -37,7 +37,7 @@ class WebscrapingRunner:
 
         website_handler = None
         if website == 'redmine_issues':
-            website_handler = RedmineIssuesHandler(self.logger, output_handler, headless)
+            website_handler = RedmineApiHandler(self.logger, output_handler, headless)
         elif website == 'koha_github_issues':
             website_handler = KohaGithubIssuesHandler(self.logger, output_handler, headless)
         elif website == 'koha_docs':
