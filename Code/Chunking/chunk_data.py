@@ -2,6 +2,8 @@ import argparse
 import concurrent.futures
 from pathlib import Path
 
+import pdfx
+
 from sentence_transformers import SentenceTransformer
 from tqdm import tqdm
 
@@ -12,14 +14,16 @@ from Code.Chunking.chunking_utils import keep_manual_cleaning
 
 
 def single_pdf_chunking(path, pinecone_utils, index, chunker, special_cleaning_funcs, **kwargs):
-    # path is object not string
-    path_in_str = str(path)
-    filename = path_in_str.split("\\")[-1]
+    # path is originally an object and not a string
+    path = str(path)
+
+    filename = path.split("\\")[-1]
+    source = pdfx.PDFx(path).get_metadata().get("URL", filename)
 
     try:
         cleaning_func = special_cleaning_funcs.get(filename)
-        chunks = chunker.parse_document(path_in_str, cleaning_func=cleaning_func, **kwargs)
-        pinecone_utils.upload_chunks(index, filename, chunks)
+        chunks = chunker.parse_document(path, cleaning_func=cleaning_func, **kwargs)
+        pinecone_utils.upload_chunks(index, source, chunks)
 
         return 'success', filename
     except Exception as e:
