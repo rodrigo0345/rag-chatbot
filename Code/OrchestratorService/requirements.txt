@@ -9,3 +9,7 @@ google-cloud-vision==3.10.2
 google-genai==1.46.0
 googleapis-common-protos==1.70.0
 pymongo==4.15.3
+python-socketio==5.14.2
+Flask-SocketIO==5.5.1
+eventlet==0.40.3
+minio==7.2.18

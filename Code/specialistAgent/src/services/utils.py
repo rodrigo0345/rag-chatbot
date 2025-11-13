@@ -48,6 +48,20 @@ def formatPrompt(contextPrompt, userPrompt, context, userHistory):
 
     return prompt
 
+def formatQuestionPrompt(aggregatorPrompt, userPrompt, questions: list[str]):
+    prompt = (
+        f"{aggregatorPrompt}\n\n"
+        "Questions:\n"
+        f"{userPrompt}\\n"
+    )
+
+    if questions is not None:
+        for question in questions:
+            prompt += f"{question}:\n"
+        prompt += "\n"
+
+    return prompt
+
     
     
     

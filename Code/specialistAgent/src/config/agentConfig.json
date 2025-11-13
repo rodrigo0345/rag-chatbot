@@ -1,17 +1,21 @@
 {
   "Agent_1": {
     "reasoningModel": false,
-    "contextPrompt": "Code/specialistAgent/src/config/contextPrompt_1.txt",
+    "contextPrompt": "Code/specialistAgent/src/config/contextPrompt_1_3.txt",
+    "aggregatorPrompt":"Code/specialistAgent/src/config/aggregatorPrompt.txt" ,
+    "attachmentPrompt": "Code/specialistAgent/src/config/attachmentPrompt.txt" ,
     "indexName": "koha",
-    "topK": 4,
+    "topK": 6,
     "targetThreshold": 0.7,
-    "minimumThreshold": 0.2,
+    "minimumThreshold": 0.4,
     "maxHierarchyLevel": 1,
     "max_chat_history_messages": 5
   },
   "Agent_2": {
     "reasoningModel": false,
     "contextPrompt": "Code/specialistAgent/src/config/contextPrompt_1.txt",
+    "aggregatorPrompt":"Code/specialistAgent/src/config/aggregatorPrompt.txt" ,
+    "attachmentPrompt": "Code/specialistAgent/src/config/attachmentPrompt.txt" ,
     "indexName": "redmine",
     "topK": 4,
     "targetThreshold": 0.7,

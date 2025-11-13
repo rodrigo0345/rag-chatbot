@@ -1,0 +1,104 @@
+# Helpdesk Chatbot - Setup Guide BETA VERSION
+
+## 📋 Prerequisites
+
+Before you begin, ensure you have the following installed on your system:
+
+### Required Software
+
+| Software | Minimum Version | Recommended Version | Notes |
+|----------|----------------|---------------------|-------|
+| **Docker** | v20.10.0 | Latest | Required for containerization |
+
+Docker will handle other requisites.
+
+## 🚀 Build All Services with Docker (For full system)
+
+This builds all microservices (frontend, globalagent, orchestrator, specialist):
+
+```bash
+# Build all Docker images
+bash build.sh
+```
+
+This will create the following Docker images:
+- `keep:frontend` - Vue.js Frontend
+- `keep:globalagent` - Global Agent Service
+- `keep:orchestrator` - Orchestrator Service
+- `keep:specialistagent` - Specialist Agent Service
+
+**Build time:** ~20-30 minutes
+
+## ▶️ Running the Project
+
+### With Docker Compose
+
+```bash
+# Start all services in the background
+docker compose up -d
+
+# View logs
+docker compose logs -f
+
+# Stop services
+docker compose down
+```
+
+### Running Individual Containers
+
+If you need to run containers manually:
+
+```bash
+# Frontend
+docker run -p 5173:5173 keep:frontend
+
+# Global Agent
+docker run -p 8000:8000 keep:globalagent
+
+# Orchestrator
+docker run -p 8001:8001 keep:orchestrator
+
+# Specialist Agent
+docker run -p 8002:8002 keep:specialistagent
+```
+
+### Docker Commands
+
+```bash
+# View running containers
+docker ps
+
+# View all containers
+docker ps -a
+
+# View images
+docker images
+
+# Stop all containers
+docker stop $(docker ps -aq)
+
+# Remove all containers
+docker rm $(docker ps -aq)
+
+# Remove all images
+docker rmi $(docker images -q)
+
+# Clean up everything (use with caution!)
+make clean
+```
+
+## 📁 Project Structure
+
+```
+helpdesk-chatbot/
+├── Code/
+│   ├── frontend/
+│   │   └── frontendservice/     # Vue.js Frontend
+│   ├── globalAgent/             # Global Agent Service
+│   ├── OrchestratorService/     # Orchestrator
+│   ├── specialistAgent/         # Specialist Agents
+│   └── WebscrapingService/      # Source info scraping
+├── build.sh                     # Elaborate build script
+├── Makefile                     # Make commands
+└── docker-compose.yml           # Docker Compose config
+```

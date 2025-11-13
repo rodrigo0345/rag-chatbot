@@ -8,14 +8,14 @@ ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 
 # Copy requirements file
-COPY ./Code/OrchestratorService/requirements.txt .
+COPY Code/OrchestratorService/requirements.txt .
 
 # Install Python dependencies
 RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy application code
-RUN mkdir -p /app/Code/globalAgent
-COPY ./Code/OrchestratorService/ /app/Code/OrchestratorService/
+RUN mkdir -p /app/Code/OrchestratorService
+COPY Code/OrchestratorService/* /app/Code/OrchestratorService/
 
 # Expose port
 EXPOSE 5001
