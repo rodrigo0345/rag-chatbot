@@ -92,7 +92,13 @@ class PineconeHandler:
         # Build response
         responseBuilder = ""
         for match in finalResults:
-            responseBuilder += f"Text: {match['metadata'].get('text')}\n\n"
+            responseBuilder += f"Text: {match['metadata'].get('text')}\n"
+
+            source = match['metadata'].get('source')
+
+            if source != "":
+                responseBuilder += f"Source: {source}\n"
+            responseBuilder += "\n"
 
         # Print final results
         if finalResults:
