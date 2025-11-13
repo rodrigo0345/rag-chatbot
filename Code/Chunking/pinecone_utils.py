@@ -52,7 +52,7 @@ class PineconeUtils:
             self._pc.delete_index(db_name)
 
 
-    def upload_chunks(self, index, file_name, chunks):
+    def upload_chunks(self, index, source, chunks):
         if self._verbose:
             print(f"A preparar {len(chunks)} chunks para o upsert...")
 
@@ -79,7 +79,7 @@ class PineconeUtils:
                 continue
 
             chunk_id = str(uuid.uuid4())
-            metadata = {'text': chunk, 'source': file_name}
+            metadata = {'text': chunk, 'source': source}
 
             vectors_to_upsert.append({
                 'id': chunk_id,
