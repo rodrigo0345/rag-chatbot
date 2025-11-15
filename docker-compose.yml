@@ -106,6 +106,7 @@ services:
       ports:
         - "${MONGO_PORT}:27017"
       container_name: mongo
+      user: "${UID}:${GID}"
       healthcheck:
         test: echo 'db.runCommand("ping").ok' | mongosh --quiet
         interval: 10s      # Check every 10 seconds

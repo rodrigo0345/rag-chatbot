@@ -4,7 +4,7 @@ from services.Agent import Agent
 
 load_dotenv()
 
-agentNumber = 1
+agentNumber = 2
 agent = Agent(agentNumber)
 
 session_id = "b584eada-43a8-4ece-b947-9ce34cc59e40"

@@ -173,7 +173,9 @@ class Agent:
         context += self.pineconeHandler.query(eng_prompt)
 
         user_history = self.get_chat_history(session_id)
-        chat_history = self.process_history(user_history)
+        #chat_history = self.process_history(user_history)
+        chat_history = ""
+
 
         final_prompt = formatPrompt(self.contextPrompt, prompt, context, chat_history)
 
