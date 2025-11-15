@@ -119,7 +119,7 @@ export class ChatService {
       this.stopProcessing();
       if (!this.isReadOnly) {
         this.addLocalMessage(
-          'You have been disconnected. Please refresh to reconnect.',
+          'Foste desconectado. Por favor, actualiza a página para voltar a ligar.',
           'assistant',
           true
         );
@@ -198,7 +198,7 @@ export class ChatService {
         this.onActiveSessionChanged(this.activeSessionId);
         this.stopProcessing();
 
-        const errorContent = data.message || 'Sorry, an unknown error occurred.';
+        const errorContent = data.message || 'Desculpa, ocorreu um erro desconhecido.';
         const [content, context] = this.parseMessageAndContext(errorContent);
 
         if (this.currentTypingMessage) {
@@ -232,7 +232,7 @@ export class ChatService {
 
     this.currentTypingMessage = {
       id: this.generateId(),
-      content: 'Contacting assistant...',
+      content: 'A contactar o assistente…',
       context: null,
       role: 'assistant',
       timestamp: new Date(),
@@ -250,7 +250,7 @@ export class ChatService {
       if (this.currentTypingMessage) {
         this.currentTypingMessage.isTyping = false;
         this.currentTypingMessage.content =
-          'Sorry, the request timed out. Please try again.';
+          'Desculpa, o pedido excedeu o tempo limite. Por favor, tenta novamente.';
         this.currentTypingMessage.context = null;
         this.currentTypingMessage.timestamp = new Date();
         this.onMessageUpdated(this.currentTypingMessage);
@@ -270,7 +270,7 @@ export class ChatService {
   private initializeChat(): void {
     if (this.messages.length === 0) {
       this.addLocalMessage(
-        "Hello! I'm your AI assistant. How can I help you today?",
+        "Olá! Sou o teu assistente de IA. Como posso ajudar-te hoje?",
         'assistant'
       );
     }
