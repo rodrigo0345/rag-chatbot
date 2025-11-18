@@ -203,7 +203,7 @@ class Orchestrator(metaclass=Singleton):
             if session_state.progress_callback:
                 try:
                     session_state.progress_callback(session_state.stage,
-                                                    f"Waiting for {agent} agent to process request...")
+                                                    f"A aguardar que o agente {agent} processe o pedido…")
                 except Exception as e:
                     log.error(f"Error in _ask_specialized_agent progress_callback for {sessionId}: {e}")
 
