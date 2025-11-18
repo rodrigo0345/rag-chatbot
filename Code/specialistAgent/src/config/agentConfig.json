@@ -15,7 +15,7 @@
     "aggregatorPrompt":"Code/specialistAgent/src/config/aggregatorPrompt.txt" ,
     "attachmentPrompt": "Code/specialistAgent/src/config/attachmentPrompt.txt" ,
     "indexName": "redmine",
-    "topK": 7,
+    "topK": 5,
     "targetThreshold": 0.8,
     "minimumThreshold": 0.5,
     "maxHierarchyLevel": 1,
