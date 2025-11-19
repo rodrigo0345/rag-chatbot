@@ -26,8 +26,9 @@ class LLMClient:
             while response is None:
                 response = self.client.models.generate_content(model=self.model,contents=prompt, config=config)
 
-            print("Response:", response.text)
-            return response.text
+            response = self._normalize_response_text(response)
+            print("Response:", response)
+            return response
 
         except Exception as e:
             raise Exception(e)
@@ -71,7 +72,7 @@ class LLMClient:
     
         
     def countTokensUsed(self, text: str) -> int:
-        encoding = tiktoken.get_encoding("cl100k_base")  # LLaMA models use the "cl100k_base" encoding
+        encoding = tiktoken.get_encoding("cl100k_base")
 
         tokens = encoding.encode(text)
         
@@ -79,4 +80,47 @@ class LLMClient:
 
     def cleanResponse(self, response):
         return re.sub(r"<think>.*?</think>", "", response, flags=re.DOTALL).strip()
+
+    def _normalize_response_text(self, resp, sep="\n"):
+        if isinstance(resp, str):
+            return resp
+
+        if isinstance(resp, bytes):
+            return resp.decode("utf-8", errors="replace")
+
+        if hasattr(resp, "text") and not isinstance(resp.text, type(resp)):
+            try:
+                return self._normalize_response_text(resp.text, sep=sep)
+            except Exception:
+                pass
+
+        if hasattr(resp, "json") and callable(getattr(resp, "json")):
+            try:
+                data = resp.json()
+                return self._normalize_response_text(data, sep=sep)
+            except Exception:
+                pass
+
+        if isinstance(resp, (list, tuple)):
+            parts = []
+            for item in resp:
+                s = self._normalize_response_text(item, sep=sep)
+                if s:
+                    parts.append(s)
+            return sep.join(parts)
+
+        if isinstance(resp, dict):
+            for key in ("text", "content", "message", "response", "output", "results", "items"):
+                if key in resp:
+                    return self._normalize_response_text(resp[key], sep=sep)
+            
+            parts = []
+            for k in sorted(resp.keys()):
+                parts.append(self._normalize_response_text(resp[k], sep=sep))
+            return sep.join(p for p in parts if p)
+
+        if resp is None:
+            return ""
+
+        return str(resp)
 
