@@ -142,20 +142,17 @@ class DatabaseRepository:
 
     def get_evaluation_stats(self):
         pipeline = [
+            {"$unwind": "$messages"},
+            {"$project": {"evaluationRaw": "$messages.evaluation"}},
             {
-                "$unwind": "$messages"
-            },
-            {
-                "$match": {
-                    "messages.evaluation": {"$gte": 0}  # Ensure evaluation is not None
+                "$addFields": {
+                    "evaluationNum": {
+                        "$convert": {"input": "$evaluationRaw", "to": "double", "onError": None, "onNull": None}
+                    }
                 }
             },
-            {
-                "$project": {
-                    "_id": 0,
-                    "evaluation": "$messages.evaluation"
-                }
-            }
+            {"$match": {"evaluationNum": {"$ne": None, "$gte": 0}}},
+            {"$project": {"_id": 0, "evaluation": "$evaluationNum"}}
         ]
 
         try:
@@ -166,22 +163,19 @@ class DatabaseRepository:
             raise
 
         if not results:
-            return {
-                "count": 0,
-                "median": None
-            }
+            return {"count": 0, "mean": None}
 
-        evaluations = [item['evaluation'] for item in results]
+        evaluations = [float(item['evaluation']) for item in results if item.get('evaluation') is not None]
         count = len(evaluations)
 
         try:
-            median = statistics.median(evaluations)
+            mean = statistics.mean(evaluations) if evaluations else None
         except statistics.StatisticsError:
-            median = None
+            mean = None
 
         return {
             "count": count,
-            "median": median
+            "median": mean
         }
 
     def get_session_thumbnail(self, session_id: str) -> Optional[str]:
