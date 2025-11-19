@@ -154,6 +154,8 @@ class Agent:
 
 
     def submit_question(self, prompt, session_id, message_id, deep_search, attachments:list[str]):
+        promptOriginal = prompt
+
         if attachments is not None and len(attachments) > 0:
             questions = []
             for attachment in attachments:
@@ -163,10 +165,7 @@ class Agent:
             questionPrompt = formatQuestionPrompt(self.aggregatorPrompt,prompt,questions)
             print(f"PROMPT GENERATED :  \n {questionPrompt}")
 
-
             prompt = self.llmClient.generateResponse(questionPrompt, False)
-            #fixme vale a pena substituir o prompt do user?
-
 
         context = self.pineconeHandler.query(prompt)
         eng_prompt = translators.translate_text(prompt, translator="google", from_language="pt", to_language="en")
@@ -175,14 +174,13 @@ class Agent:
         user_history = self.get_chat_history(session_id)
         chat_history = self.process_history(user_history)
 
-
         final_prompt = formatPrompt(self.contextPrompt, prompt, context, chat_history)
 
         print(f"\n\n{final_prompt}\n\n")
         
         response = self.llmClient.generateResponse(final_prompt, deep_search)
 
-        self.save_chat_history(user_history, session_id, message_id, prompt, final_prompt, response)
+        self.save_chat_history(user_history, session_id, message_id, promptOriginal, final_prompt, response)
 
         return response
 
