@@ -10,7 +10,7 @@ def ask_question_to_specialist_agent(app, prefix, specialist_agent):
         session_id = data.get("session_id")
         message_id = data.get("message_id")
         prompt = data.get("prompt")
-        deep_search = data.get("deep_search", False)
+        deep_search = data.get("deep_search", True)
         attachments = data.get("attachments", [])
 
         if not session_id or not message_id or not prompt:

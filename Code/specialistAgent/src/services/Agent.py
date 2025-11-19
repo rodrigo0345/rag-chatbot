@@ -88,8 +88,8 @@ class Agent:
 
 
     def save_chat_history(self, history, session_id, message_id, question, prompt, response):
-        response = response.replace("\n", " ")
-        response = response.split("Referências", 1)[0]  # TODO Can cause problems if response text has more than 1 Referências word
+        #response = response.replace("\n", " ")
+        #response = response.split("Referências", 1)[0]  # TODO Can cause problems if response text has more than 1 Referências word
 
         message_data = {'message_id': message_id, 'agent': self.agent_name, 'question': question,
                         'prompt': prompt, 'response': response, 'evaluation': -1}
@@ -173,8 +173,7 @@ class Agent:
         context += self.pineconeHandler.query(eng_prompt)
 
         user_history = self.get_chat_history(session_id)
-        #chat_history = self.process_history(user_history)
-        chat_history = ""
+        chat_history = self.process_history(user_history)
 
 
         final_prompt = formatPrompt(self.contextPrompt, prompt, context, chat_history)
