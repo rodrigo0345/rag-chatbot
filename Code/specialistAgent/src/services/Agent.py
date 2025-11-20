@@ -88,14 +88,12 @@ class Agent:
         return RedisChatMessageHistory(session_id=session_id, url=f"redis://:{self._env['REDIS_PASSWORD']}@{self._env['REDIS_HOST']}:{self._env['REDIS_PORT']}/0")
 
 
-    def save_chat_history(self, history, session_id, message_id, question, question_timestamp, prompt, response):
+    def save_chat_history(self, history, session_id, message_id, question, question_timestamp, prompt, response, response_timestamp):
         #response = response.replace("\n", " ")
         #response = response.split("Referências", 1)[0]
 
-        timestamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M")
-
         message_data = {'question_timestamp': question_timestamp, 'message_id': message_id, 'agent': self.agent_name, 'question': question,
-                        'prompt': prompt, 'response': response, 'evaluation': -1, 'response_timestamp': timestamp}
+                        'prompt': prompt, 'response': response, 'evaluation': -1, 'response_timestamp': response_timestamp}
 
         # Add message data to mongo_db
         # This is now the work of the specialized agent, with the intuition of keeping consistency between databases
@@ -119,20 +117,22 @@ class Agent:
 
     def _process_queue(self):
         while True:
-            session_id, message_id, prompt, timestamp, deep_search, attachments = self.taskQueue.get()
+            session_id, message_id, prompt, question_timestamp, deep_search, attachments = self.taskQueue.get()
 
             try:
                 try:
                     print(f"[Worker] Processing request {session_id}")
 
                     print("[Worker] Going to submit question to LLM")
-                    response = self.submit_question(prompt, timestamp, session_id, message_id, deep_search, attachments)
+                    response = self.submit_question(prompt, question_timestamp, session_id, message_id, deep_search, attachments)
+                    response_timestamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M")
 
                     print(
                         f"[Worker] Sending response to {self.globalOrchestratorPartialEndpoint}/{session_id}/{message_id}"
                     )
                     sendWebhook(f"{self.globalOrchestratorPartialEndpoint}/{session_id}/{message_id}", {
                         "message": response,
+                        "timestamp": response_timestamp,
                         "role": "bot"
                     })
 
