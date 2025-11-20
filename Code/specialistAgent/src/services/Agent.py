@@ -92,8 +92,10 @@ class Agent:
         #response = response.replace("\n", " ")
         #response = response.split("Referências", 1)[0]
 
+        timestamp = datetime.datetime.now(datetime.timezone.utc)
+
         message_data = {'message_id': message_id, 'agent': self.agent_name, 'question': question,
-                        'prompt': prompt, 'response': response, 'evaluation': -1, 'timestamp': datetime.datetime.now(datetime.timezone.utc)}
+                        'prompt': prompt, 'response': response, 'evaluation': -1, 'timestamp': timestamp.strftime("%Y-%m-%d %H:%M")}
 
         # Add message data to mongo_db
         # This is now the work of the specialized agent, with the intuition of keeping consistency between databases
