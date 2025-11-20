@@ -88,14 +88,14 @@ class Agent:
         return RedisChatMessageHistory(session_id=session_id, url=f"redis://:{self._env['REDIS_PASSWORD']}@{self._env['REDIS_HOST']}:{self._env['REDIS_PORT']}/0")
 
 
-    def save_chat_history(self, history, session_id, message_id, question, prompt, response):
+    def save_chat_history(self, history, session_id, message_id, question, question_timestamp, prompt, response):
         #response = response.replace("\n", " ")
         #response = response.split("Referências", 1)[0]
 
-        timestamp = datetime.datetime.now(datetime.timezone.utc)
+        timestamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M")
 
-        message_data = {'message_id': message_id, 'agent': self.agent_name, 'question': question,
-                        'prompt': prompt, 'response': response, 'evaluation': -1, 'timestamp': timestamp.strftime("%Y-%m-%d %H:%M")}
+        message_data = {'question_timestamp': question_timestamp, 'message_id': message_id, 'agent': self.agent_name, 'question': question,
+                        'prompt': prompt, 'response': response, 'evaluation': -1, 'response_timestamp': timestamp}
 
         # Add message data to mongo_db
         # This is now the work of the specialized agent, with the intuition of keeping consistency between databases
@@ -119,14 +119,14 @@ class Agent:
 
     def _process_queue(self):
         while True:
-            session_id, message_id, prompt, deep_search, attachments = self.taskQueue.get()
+            session_id, message_id, prompt, timestamp, deep_search, attachments = self.taskQueue.get()
 
             try:
                 try:
                     print(f"[Worker] Processing request {session_id}")
 
                     print("[Worker] Going to submit question to LLM")
-                    response = self.submit_question(prompt, session_id, message_id, deep_search, attachments)
+                    response = self.submit_question(prompt, timestamp, session_id, message_id, deep_search, attachments)
 
                     print(
                         f"[Worker] Sending response to {self.globalOrchestratorPartialEndpoint}/{session_id}/{message_id}"
@@ -151,12 +151,12 @@ class Agent:
                 print(f"[Worker] Super error handling request {session_id}/{message_id}: {super_error}")
 
 
-    def handle_request(self, session_id, message_id, prompt, deep_search, attachments):
-        self.taskQueue.put((session_id, message_id, prompt, deep_search, attachments))
+    def handle_request(self, session_id, message_id, prompt, timestamp, deep_search, attachments):
+        self.taskQueue.put((session_id, message_id, prompt, timestamp, deep_search, attachments))
         print(f"Task added to queue for request {session_id}/{message_id}")
 
 
-    def submit_question(self, prompt, session_id, message_id, deep_search, attachments:list[str]):
+    def submit_question(self, prompt, timestamp, session_id, message_id, deep_search, attachments:list[str]):
         promptOriginal = prompt
 
         if attachments is not None and len(attachments) > 0:
@@ -183,7 +183,7 @@ class Agent:
         
         response = self.llmClient.generateResponse(final_prompt, deep_search)
 
-        self.save_chat_history(user_history, session_id, message_id, promptOriginal, final_prompt, response)
+        self.save_chat_history(user_history, session_id, message_id, promptOriginal, timestamp, final_prompt, response)
 
         return response
 
