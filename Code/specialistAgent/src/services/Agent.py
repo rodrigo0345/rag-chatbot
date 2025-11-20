@@ -1,3 +1,4 @@
+import datetime
 import os
 import queue
 import threading
@@ -89,10 +90,10 @@ class Agent:
 
     def save_chat_history(self, history, session_id, message_id, question, prompt, response):
         #response = response.replace("\n", " ")
-        #response = response.split("Referências", 1)[0]  # TODO Can cause problems if response text has more than 1 Referências word
+        #response = response.split("Referências", 1)[0]
 
         message_data = {'message_id': message_id, 'agent': self.agent_name, 'question': question,
-                        'prompt': prompt, 'response': response, 'evaluation': -1}
+                        'prompt': prompt, 'response': response, 'evaluation': -1, 'timestamp': datetime.datetime.now(datetime.timezone.utc)}
 
         # Add message data to mongo_db
         # This is now the work of the specialized agent, with the intuition of keeping consistency between databases
