@@ -124,8 +124,7 @@ class Agent:
                     print(f"[Worker] Processing request {session_id}")
 
                     print("[Worker] Going to submit question to LLM")
-                    response = self.submit_question(prompt, question_timestamp, session_id, message_id, deep_search, attachments)
-                    response_timestamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M")
+                    response, response_timestamp = self.submit_question(prompt, question_timestamp, session_id, message_id, deep_search, attachments)
 
                     print(
                         f"[Worker] Sending response to {self.globalOrchestratorPartialEndpoint}/{session_id}/{message_id}"
@@ -183,9 +182,10 @@ class Agent:
         
         response = self.llmClient.generateResponse(final_prompt, deep_search)
 
-        self.save_chat_history(user_history, session_id, message_id, promptOriginal, timestamp, final_prompt, response)
+        response_timestamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M")
+        self.save_chat_history(user_history, session_id, message_id, promptOriginal, timestamp, final_prompt, response, response_timestamp)
 
-        return response
+        return response, response_timestamp
 
 
     def check_max_user_history(self, prompt, context, user_history):

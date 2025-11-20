@@ -36,6 +36,10 @@ interface ServerHistoryMessageItem {
   evaluation: number;
   attachment?: string | null; // The user's attachment filename
   attachments?: string[] | null; // <-- ADDED: For multiple attachments in history
+
+  // --- UPDATED: Added timestamp fields from server ---
+  question_timestamp?: string;
+  response_timestamp?: string;
 }
 
 /**
@@ -91,9 +95,6 @@ export class ChatService {
     if (this.socket.connected) return;
     this.socket.connect();
   }
-
-  // --- (initializeSocketListeners and other methods remain the same) ---
-  // ... (connect, initializeSocketListeners, 'result', 'progress', 'error' handlers)
 
   private initializeSocketListeners(): void {
     this.socket.on('connect', () => {
@@ -256,7 +257,7 @@ export class ChatService {
         this.onMessageUpdated(this.currentTypingMessage);
         this.currentTypingMessage = null;
       }
-    }, 60000);
+    }, 60000 * 5); // 5 minutes timeout
   }
 
   private stopProcessing(): void {
@@ -276,14 +277,13 @@ export class ChatService {
     }
   }
 
-  // --- MODIFIED: To handle multiple attachment names ---
   private addLocalMessage(
     content: string,
     role: 'assistant' | 'user',
     isSystem = false,
     serverId?: string,
     context: string | null = null,
-    attachmentNames: string[] | null = null // <-- Changed to array
+    attachmentNames: string[] | null = null
   ): Message {
     const localMessage: Message = {
       id: this.generateId(),
@@ -294,14 +294,13 @@ export class ChatService {
       timestamp: new Date(),
       isTyping: isSystem,
       rating: null,
-      attachmentNames: attachmentNames, // <-- Changed to array
-      attachmentName: attachmentNames?.[0] || null // Keep first for backward compatibility if needed
+      attachmentNames: attachmentNames,
+      attachmentName: attachmentNames?.[0] || null
     };
     this.messages.push(localMessage);
     this.onMessageAdded(localMessage);
     return localMessage;
   }
-  // --- END MODIFICATION ---
 
   // --- Public API ---
 
@@ -313,7 +312,6 @@ export class ChatService {
     return this.activeSessionId;
   }
 
-  // --- NEW HELPER: Convert File to Base64 ---
   private fileToBase64(file: File): Promise<string> {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -323,12 +321,10 @@ export class ChatService {
     });
   }
 
-  // --- MODIFIED: To handle a LIST of attachments ---
   public async addUserMessage(content: string, attachmentFiles: File[] | null = null): Promise<ChatResponse> {
 
     const hasFiles = attachmentFiles && attachmentFiles.length > 0;
 
-    // Modified check: must have content OR files
     if (!content.trim() && !hasFiles) {
       return { success: false, error: 'Message or attachment cannot be empty' };
     }
@@ -342,23 +338,20 @@ export class ChatService {
       return { success: false, error: 'Not connected to the chat server.' };
     }
 
-    // Add local message with attachment names for display
     const userMessage = this.addLocalMessage(
       content.trim(),
       'user',
       false,
       undefined,
       null,
-      attachmentFiles?.map(f => f.name) || null // Pass list of filenames
+      attachmentFiles?.map(f => f.name) || null
     );
 
     this.startProcessing();
 
-    // --- FIX: Changed 'try:' to 'try {' ---
     try {
-      let attachmentsPayload: any[] = []; // Send an empty list by default
+      let attachmentsPayload: any[] = [];
       if (hasFiles && attachmentFiles) {
-        // Use Promise.all to convert all files in parallel
         attachmentsPayload = await Promise.all(
           attachmentFiles.map(async (file) => {
             const base64Data = await this.fileToBase64(file);
@@ -371,7 +364,6 @@ export class ChatService {
         );
       }
 
-      // Logic to determine if sessionId should be sent
       let sessionIdToSend: string | null = null;
       if (this.isReadOnly || this.activeSessionId !== this.socketId) {
          sessionIdToSend = this.activeSessionId;
@@ -380,7 +372,7 @@ export class ChatService {
       const promptData = {
         prompt: userMessage.content,
         sessionId: sessionIdToSend,
-        attachments: attachmentsPayload, // <-- Changed from 'attachment' to 'attachments'
+        attachments: attachmentsPayload,
       };
 
       console.log('Emitting prompt event:', {
@@ -397,15 +389,13 @@ export class ChatService {
       this.addLocalMessage(`Error sending message: ${err}`, 'assistant', true);
       return { success: false, error: err };
     }
-    // --- END FIX ---
 
     return { message: userMessage, success: true };
   }
-  // --- END MODIFICATION ---
 
   public async rateMessage(
-    messageId: string, // local client-side ID
-    serverId: string, // server-side message ID
+    messageId: string,
+    serverId: string,
     rating: number
   ): Promise<void> {
     const message = this.messages.find((m) => m.id === messageId);
@@ -486,7 +476,7 @@ export class ChatService {
     }
   }
 
-  // --- MODIFIED: To handle attachments in history ---
+  // --- MODIFIED: To handle timestamps from server ---
   public async loadSessionMessages(sessionId: string): Promise<void> {
     try {
       const response = await fetch(`${this.serverUrl}/sessions/${sessionId}/messages`, {
@@ -501,18 +491,36 @@ export class ChatService {
       this.messages = [];
       this.onChatCleared();
 
+      // Base fallback time just in case, though we try to use real data
+      const fallbackBaseTime = new Date();
+
       this.messages = historyItems.flatMap((item, index) => {
-        const baseTimestamp = new Date();
         const [assistantContent, assistantContext] = this.parseMessageAndContext(item.response);
 
-        // --- MODIFICATION: Handle both single 'attachment' and list 'attachments' ---
         let attachmentNames: string[] | null = null;
         if (item.attachments) {
-            attachmentNames = item.attachments; // Use new list field
+            attachmentNames = item.attachments;
         } else if (item.attachment) {
-            attachmentNames = [item.attachment]; // Fallback to old single field
+            attachmentNames = [item.attachment];
         }
-        // --- END MODIFICATION ---
+
+        // --- DATE PARSING LOGIC ---
+        let userTimestamp: Date;
+        if (item.question_timestamp) {
+            userTimestamp = new Date(item.question_timestamp);
+        } else {
+            // Fallback: generate fake time based on index
+            userTimestamp = new Date(fallbackBaseTime.getTime() + index * 2000);
+        }
+
+        let assistantTimestamp: Date;
+        if (item.response_timestamp) {
+            assistantTimestamp = new Date(item.response_timestamp);
+        } else {
+            // Fallback: 1 second after user message
+            assistantTimestamp = new Date(userTimestamp.getTime() + 1000);
+        }
+        // --- END DATE PARSING ---
 
         const userMessage: Message = {
           id: this.generateId(),
@@ -520,10 +528,10 @@ export class ChatService {
           content: item.question,
           context: null,
           role: 'user',
-          timestamp: new Date(baseTimestamp.getTime() + index * 2000),
+          timestamp: userTimestamp, // Use server time
           isTyping: false,
           rating: item.evaluation > 0 ? item.evaluation : null,
-          attachmentNames: attachmentNames, // <-- Use new list
+          attachmentNames: attachmentNames,
           attachmentName: attachmentNames?.[0] || null
         };
 
@@ -533,7 +541,7 @@ export class ChatService {
           content: assistantContent,
           context: assistantContext,
           role: 'assistant',
-          timestamp: new Date(baseTimestamp.getTime() + index * 2000 + 1000),
+          timestamp: assistantTimestamp, // Use server time
           isTyping: false,
           rating: item.evaluation > 0 ? item.evaluation : null
         };
@@ -554,6 +562,7 @@ export class ChatService {
       console.error(`Failed to load messages for session ${sessionId}:`, error);
     }
   }
+  // --- END MODIFICATION ---
 
   public startNewSession(): void {
     this.isReadOnly = false;
@@ -569,9 +578,6 @@ export class ChatService {
     this.socket.disconnect();
     this.socket.connect();
   }
-
-  // --- END NEW SESSION METHODS ---
-
 
   clearMessages(): void {
     this.startNewSession();
@@ -594,7 +600,6 @@ export class ChatService {
   }
 }
 
-// Helper type, not exported
 interface ChatResponse {
   message?: Message;
   success: boolean;

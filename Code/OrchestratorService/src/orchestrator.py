@@ -4,6 +4,7 @@ from enum import Enum
 from typing import Tuple, Optional, Dict, Callable
 from time import sleep
 import requests
+import datetime
 from threading import RLock, Event  # Import Event
 import logging
 
@@ -36,7 +37,7 @@ class _SessionState:
         self.completion_event: Event = Event()
         self.thumbnail: str = "No thumbnail"
         self.attachments: list[str] = []
-        self.result: Optional[Tuple[str, str, str, str]] = None
+        self.result: Optional[Tuple[str, str, str, str, str]] = None
         self.error: Optional[Exception] = None
         self.progress_callback: Optional[Callable[[WaitingStage, str], None]] = progress_callback
 
@@ -55,7 +56,7 @@ class Orchestrator(metaclass=Singleton):
 
         self.thread_pool = ThreadPoolExecutor(max_workers=10)
         self.timeout = 10000  # seconds
-        self.session_timeout = 60.0 # seconds
+        self.session_timeout = 60.0 * 5 # 5min
 
     def ask_system(self, sessionId: str, prompt: str,
                    progress_callback: Optional[Callable[[WaitingStage, str], None]] = None, filenames: Optional[list[str]] = None) -> Tuple[str, str, str, str]:
@@ -185,13 +186,15 @@ class Orchestrator(metaclass=Singleton):
             else:
                 raise RuntimeError(f"Unknown specialized agent: {agent}")
 
+            curr_timestamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M")
             response = requests.post(
                 agent_url,
                 json={
                     "prompt": session_state.prompt,
                     "session_id": sessionId,
                     "message_id": session_state.message_id,
-                    "attachments": session_state.attachments
+                    "attachments": session_state.attachments,
+                    "timestamp": curr_timestamp
                 },
                 timeout=self.timeout
             )
@@ -213,7 +216,7 @@ class Orchestrator(metaclass=Singleton):
             log.error(f"Error in _ask_specialized_agent for {sessionId}: {e}")
             self._fail_session(session_state, e)
 
-    def specialized_agent_reply(self, sessionId: str, messageId: str, response: str):
+    def specialized_agent_reply(self, sessionId: str, messageId: str, response: str, timestamp: str):
 
         session_state = self._safe_session_get(sessionId)
         if not session_state:
@@ -223,7 +226,7 @@ class Orchestrator(metaclass=Singleton):
         log.info(f"Specialized agent replied, marking session as ready: {sessionId}")
         session_state.stage = WaitingStage.READY
 
-        session_state.result = (sessionId, session_state.message_id, response, session_state.thumbnail)
+        session_state.result = (sessionId, session_state.message_id, response, session_state.thumbnail, timestamp)
 
         session_state.completion_event.set()
 

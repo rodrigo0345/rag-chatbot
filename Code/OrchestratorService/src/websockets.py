@@ -78,6 +78,7 @@ def init_routes(app: Flask, socketio: SocketIO, minio: MinioService, log: loggin
         try:
             data = request.json
             prompt = data.get('message')
+            timestamp = data.get('timestamp')
             if not prompt:
                 error = data.get('error')
                 if error:
@@ -90,7 +91,7 @@ def init_routes(app: Flask, socketio: SocketIO, minio: MinioService, log: loggin
 
             log.info(f"  - Prompt: {prompt[:50]}...")
             orchestrator: Orchestrator = Orchestrator.get()
-            orchestrator.specialized_agent_reply(sessionId, messageId, prompt)
+            orchestrator.specialized_agent_reply(sessionId, messageId, prompt, timestamp)
 
             return {"status": "Specialized response received"}, 200
         except Exception as e:
@@ -245,12 +246,12 @@ def init_routes(app: Flask, socketio: SocketIO, minio: MinioService, log: loggin
                 attachment_object_names
             )
 
-            r_sessionId, r_messageId, r_message, thumbnail = result_tuple
+            r_sessionId, r_messageId, r_message, thumbnail, timestamp = result_tuple
 
             log.info(f"  - Sending 'result' to {sessionId}: {r_message[:50]}...")
             emit('result',
                  {'message': r_message, 'conversationId': r_sessionId, 'messageId': r_messageId,
-                  "thumbnail": thumbnail})
+                  "thumbnail": thumbnail, "timestamp": timestamp})
 
         except Exception as e:
             log.error(f"  - Exception processing prompt for {sessionId}: {e}", exc_info=True)

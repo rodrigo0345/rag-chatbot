@@ -27,8 +27,12 @@ const fileInput = ref<HTMLInputElement | null>(null);
 // --- NEW METHOD: Parse Markdown ---
 const renderMarkdown = (content: string) => {
   if (!content) return '';
+
+  // FIX: Replace https://kohacommunity.org with koha-community.org
+  const processedContent = content.replace(/https:\/\/kohacommunity\.org/g, 'https://koha-community.org');
+
   // parse returns a string of HTML
-  return marked.parse(content);
+  return marked.parse(processedContent);
 };
 
 // ... [Keep existing fetchStats, fetchAllSessions, onMounted logic exactly the same] ...
@@ -159,7 +163,13 @@ const copyToClipboard = (message: Message) => {
   });
 };
 
-const toggleContext = (messageId: string) => {
+const toggleContext = (message: Message) => {
+  // Note: Changed argument to accept message object or ID depending on usage.
+  // Original code used messageId: string.
+  // If you pass the whole message object in template, use message.id here.
+  // Assuming template passes ID:
+  const messageId = typeof message === 'string' ? message : message.id;
+
   if (openContexts.value.has(messageId)) {
     openContexts.value.delete(messageId);
   } else {
@@ -251,7 +261,6 @@ const removeAttachment = (fileToRemove: File) => {
 
 <template>
   <div class="flex h-screen w-full bg-gray-800 text-white">
-    <!-- Sidebar (Unchanged) -->
     <aside class="w-64 flex-shrink-0 flex flex-col bg-gray-900 border-r border-gray-700">
       <div class="p-4 border-b border-gray-700">
         <button @click="handleNewChatClick" class="w-full flex items-center justify-center space-x-2 px-4 py-2.5 rounded-lg text-sm font-medium bg-blue-600 hover:bg-blue-700 transition-colors">
@@ -271,7 +280,6 @@ const removeAttachment = (fileToRemove: File) => {
     </aside>
 
     <div class="flex-1 flex flex-col h-screen bg-gray-50">
-      <!-- Header (Unchanged) -->
       <div class="flex items-center justify-between px-4 py-3 bg-white border-b border-chatgpt-border shadow-md">
         <div class="flex items-center justify-between max-w-6xl w-full mx-auto">
           <div class="flex items-center space-x-3">
@@ -302,7 +310,6 @@ const removeAttachment = (fileToRemove: File) => {
       <div ref="messagesContainer" class="flex-1 overflow-y-auto chatgpt-scrollbar px-4 py-6 space-y-6 max-w-6xl w-full mx-auto">
         <div v-for="message in messages" :key="message.id" class="flex flex-col group">
 
-          <!-- USER MESSAGE (No Markdown needed, typically) -->
           <div v-if="message.role === 'user'" class="flex justify-end mb-2">
             <div class="flex items-start">
               <div class="flex-1">
@@ -331,27 +338,22 @@ const removeAttachment = (fileToRemove: File) => {
             </div>
           </div>
 
-          <!-- AI MESSAGE -->
           <div v-else-if="message.role === 'assistant'" class="flex justify-start mb-2">
-            <!-- Typing indicator (raw text usually better for typing animations) -->
             <div v-if="message.isTyping && !isProcessing" class="w-full text-center text-xs text-chatgpt-text-secondary">
               {{ message.content }}
             </div>
 
-            <!-- Final AI Response -->
             <div v-else-if="!message.isTyping" class="flex items-start space-x-3">
               <div class="w-8 h-8 bg-chatgpt-accent rounded-full flex items-center justify-center flex-shrink-0 mt-1">
                 <span class="text-xs font-semibold text-white">AI</span>
               </div>
               <div class="flex-1">
                 <div class="bg-white rounded-2xl rounded-bl-md px-4 py-3 mr-12">
-                  <!-- CHANGED: Using v-html with markdown-body class -->
                   <div
                     class="text-chatgpt-text text-sm leading-relaxed markdown-body"
                     v-html="renderMarkdown(message.content)"
                   ></div>
 
-                  <!-- Context Sources (Unchanged) -->
                   <div v-if="message.context" class="mt-3 pt-3 border-t border-chatgpt-border/50">
                     <button @click="toggleContext(message.id)" class="flex items-center justify-between w-full text-xs font-medium text-chatgpt-text-secondary hover:text-chatgpt-text">
                       <span>{{ openContexts.has(message.id) ? 'Hide Sources' : 'Show Sources' }}</span>
@@ -365,7 +367,6 @@ const removeAttachment = (fileToRemove: File) => {
                   </div>
                 </div>
 
-                <!-- Footer actions (Copy/Rate) -->
                 <div class="flex items-center space-x-2 mt-1 ml-4">
                   <span class="text-xs text-chatgpt-text-secondary">{{ formatTime(message.timestamp) }}</span>
                   <button @click="copyToClipboard(message)" class="p-0.5 rounded-md hover:bg-chatgpt-border group" :title="copiedMessageId === message.id ? 'Copied!' : 'Copy message'">
@@ -384,7 +385,6 @@ const removeAttachment = (fileToRemove: File) => {
               </div>
             </div>
 
-            <!-- Loading Processing Bubble (Unchanged) -->
             <div v-else-if="message.isTyping && isProcessing" class="flex items-start space-x-3">
               <div class="w-8 h-8 bg-chatgpt-accent rounded-full flex items-center justify-center flex-shrink-0 mt-1">
                 <span class="text-xs font-semibold text-white">AI</span>
@@ -402,7 +402,6 @@ const removeAttachment = (fileToRemove: File) => {
         </div>
       </div>
 
-      <!-- Footer Input Area (Unchanged) -->
       <div class="border-t border-gray-200 bg-white p-4 shadow-[0_-2px_10px_rgba(0,0,0,0.04)]">
         <input type="file" ref="fileInput" @change="handleFileChange" class="hidden" accept="image/*,application/pdf,.doc,.docx,.xls,.xlsx,.txt,.csv" multiple />
         <div class="flex items-end space-x-3 max-w-6xl w-full mx-auto">
@@ -434,7 +433,6 @@ const removeAttachment = (fileToRemove: File) => {
   </div>
 </template>
 
-<!-- ADDED STYLE BLOCK FOR MARKDOWN ELEMENTS -->
 <style>
 /*
   Since raw HTML inside v-html doesn't inherit standard Tailwind formatting
