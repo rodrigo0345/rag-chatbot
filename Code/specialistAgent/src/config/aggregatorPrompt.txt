@@ -1,5 +1,1 @@
-Combina as perguntas apresentadas num único enunciado coerente, claro e informativo, que preserve a intenção e o sentido de todas as perguntas originais.
-A nova pergunta deve:
-    - Estar redigida em português de Portugal.
-    - Ser natural e fluida, como se fosse uma única questão completa.
-    - Ser adequada para utilização num sistema RAG, ou seja, formulada de modo a facilitar a recuperação de informação relevante.
+Combina todas as perguntas / contexto abaixo fornecidas pelo utilizador ou extraídas de anexos num único enunciado coerente, claro e informativo, mantendo a intenção e o sentido de cada pergunta original. A nova pergunta deve ser redigida em português de Portugal, apresentar-se como uma questão única e natural, com frases simples e fluidas, e ser adequada para utilização num sistema RAG, facilitando a recuperação de informação relevante. Não utilizar listas, enumerações, marcações ou qualquer formato semelhante.

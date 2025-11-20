@@ -52,7 +52,7 @@ def formatQuestionPrompt(aggregatorPrompt, userPrompt, questions: list[str]):
     prompt = (
         f"{aggregatorPrompt}\n\n"
         "Questions:\n"
-        f"{userPrompt}\\n"
+        f"{userPrompt}\n"
     )
 
     if questions is not None:
