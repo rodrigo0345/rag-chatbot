@@ -88,12 +88,13 @@ class Agent:
         return RedisChatMessageHistory(session_id=session_id, url=f"redis://:{self._env['REDIS_PASSWORD']}@{self._env['REDIS_HOST']}:{self._env['REDIS_PORT']}/0")
 
 
-    def save_chat_history(self, history, session_id, message_id, question, question_timestamp, prompt, response, response_timestamp):
+    def save_chat_history(self, history, session_id, message_id, question, question_timestamp, prompt, response, response_timestamp, attachments):
         #response = response.replace("\n", " ")
         #response = response.split("Referências", 1)[0]
 
         message_data = {'question_timestamp': question_timestamp, 'message_id': message_id, 'agent': self.agent_name, 'question': question,
-                        'prompt': prompt, 'response': response, 'evaluation': -1, 'response_timestamp': response_timestamp}
+                        'prompt': prompt, 'response': response, 'evaluation': -1, 'response_timestamp': response_timestamp,
+                        'attachments': attachments}
 
         # Add message data to mongo_db
         # This is now the work of the specialized agent, with the intuition of keeping consistency between databases
@@ -183,7 +184,7 @@ class Agent:
         response = self.llmClient.generateResponse(final_prompt, deep_search)
 
         response_timestamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M")
-        self.save_chat_history(user_history, session_id, message_id, promptOriginal, timestamp, final_prompt, response, response_timestamp)
+        self.save_chat_history(user_history, session_id, message_id, promptOriginal, timestamp, final_prompt, response, response_timestamp, attachments)
 
         return response, response_timestamp
 
