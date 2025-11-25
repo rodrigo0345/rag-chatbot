@@ -8,19 +8,14 @@ from typing import Optional
 
 log = logging.getLogger(__name__)
 
-
 class MinioService:
     _instance: Optional['MinioService'] = None
     _client: Optional[Minio] = None
 
     def __init__(self, logger):
-        """
-        Initializes the Minio client.
-        Credentials and endpoint are read from environment variables.
-        """
         self.logger = logger
         if MinioService._client:
-            return  # Already initialized
+            return
 
         try:
             self.bucket_name = os.environ['MINIO_BUCKET']
@@ -30,8 +25,8 @@ class MinioService:
                 secret_key=os.environ['MINIO_SECRET_KEY'],
                 secure=os.environ.get('MINIO_SECURE', 'true').lower() == 'true'
             )
-            self.logger.info("Minio client initialized with endpoint: ", os.environ['MINIO_ENDPOINT'], " and bucket: ", self.bucket_name)
-            # Ensure the bucket exists
+            # Fixed logger syntax (comma to f-string/formatted)
+            self.logger.info(f"Minio client initialized with endpoint: {os.environ['MINIO_ENDPOINT']} and bucket: {self.bucket_name}")
             self._ensure_bucket_exists()
         except KeyError as e:
             log.error(f"Missing MinIO environment variable: {e}")
@@ -41,7 +36,6 @@ class MinioService:
             raise
 
     def _ensure_bucket_exists(self):
-        """Checks if the bucket exists, creates it if not."""
         try:
             if not self._client.bucket_exists(self.bucket_name):
                 log.info(f"Creating MinIO bucket: {self.bucket_name}")
@@ -53,20 +47,8 @@ class MinioService:
             raise
 
     def upload_file(self, file_data: bytes, original_filename: str, content_type: str) -> str:
-        """
-        Uploads file data (as bytes) to MinIO.
-
-        :param file_data: The raw bytes of the file.
-        :param original_filename: The original name of the file (for extension).
-        :param content_type: The MIME type of the file (e.g., 'image/png').
-        :return: The unique object name (path) of the file in MinIO.
-        """
         try:
-            # Create a unique object name to prevent collisions
-            # Using a UUID and preserving the original filename for clarity
             object_name = f"uploads/{uuid.uuid4()}/{original_filename}"
-
-            # Wrap bytes in a file-like object
             file_stream = io.BytesIO(file_data)
             file_length = len(file_data)
 
@@ -81,15 +63,28 @@ class MinioService:
             )
 
             log.info(f"Successfully uploaded: {object_name}")
-            return object_name  # Or return a full URL if you prefer
+            return object_name
 
         except S3Error as e:
             log.error(f"MinIO upload failed: {e}")
             raise
 
+    def get_file(self, object_name: str):
+        """
+        Retrieves a file object from MinIO.
+        Returns the MinIO response object (which acts as a stream).
+        """
+        try:
+            return self._client.get_object(self.bucket_name, object_name)
+        except S3Error as e:
+            log.error(f"Failed to retrieve object {object_name}: {e}")
+            raise
+
     @classmethod
     def get(cls) -> 'MinioService':
-        """Singleton getter for the MinioService."""
+        # Note: This singleton getter might fail if called before __init__ 
+        # because __init__ requires 'logger'. Ensure you initialize it once in main.py.
         if cls._instance is None:
-            cls._instance = MinioService()
+            # Ideally, pass a logger here or handle initialization elsewhere
+            raise Exception("MinioService not initialized") 
         return cls._instance
