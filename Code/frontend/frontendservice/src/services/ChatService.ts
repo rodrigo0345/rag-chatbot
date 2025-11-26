@@ -1,6 +1,15 @@
 import { io, Socket } from 'socket.io-client';
 
 /**
+ * Attachment - Represents a file attachment with a URL
+ */
+export interface Attachment {
+  name: string;
+  url: string;
+  type?: string;
+}
+
+/**
  * Message - Represents a single chat message
  */
 export interface Message {
@@ -12,8 +21,10 @@ export interface Message {
   timestamp: Date;
   isTyping?: boolean;
   rating?: number | null; // UI state for rating (evaluation)
-  attachmentName?: string | null; // <-- For single attachment name display
-  attachmentNames?: string[] | null; // <-- ADDED: For multiple attachment names
+
+  // --- UPDATED: Attachment Handling ---
+  attachments?: Attachment[]; // Array of objects with URLs for rendering
+  attachmentNames?: string[] | null; // Kept for backward compatibility
 }
 
 /**
@@ -27,17 +38,18 @@ export interface ChatSession {
 
 /**
  * ServerHistoryMessageItem - Represents the actual shape of historical messages
- * as implied by your loadSessionMessages function.
  */
 interface ServerHistoryMessageItem {
   message_id: string;
   question: string; // User's prompt
   response: string; // Assistant's reply
   evaluation: number;
-  attachment?: string | null; // The user's attachment filename
-  attachments?: string[] | null; // <-- ADDED: For multiple attachments in history
 
-  // --- UPDATED: Added timestamp fields from server ---
+  // The server might return just filenames OR full S3 URLs.
+  // We handle both in loadSessionMessages.
+  attachment?: string | null;
+  attachments?: string[] | null;
+
   question_timestamp?: string;
   response_timestamp?: string;
 }
@@ -60,8 +72,8 @@ export class ChatService {
 
   // --- NEW SESSION STATE ---
   private socketId: string | null = null;
-  private activeSessionId: string | null = null; // The ID of the session being viewed
-  private isReadOnly = false; // True if viewing an old session
+  private activeSessionId: string | null = null;
+  private isReadOnly = false;
   // --- END NEW SESSION STATE ---
 
   private currentTypingMessage: Message | null = null;
@@ -73,7 +85,6 @@ export class ChatService {
   public onProcessingStateChanged: (isProcessing: boolean) => void = () => {};
   public onConnectionStateChanged: (isConnected: boolean) => void = () => {};
   public onChatCleared: () => void = () => {};
-  // --- NEW CALLBACKS ---
   public onReadOnlyStateChanged: (isReadOnly: boolean) => void = () => {};
   public onActiveSessionChanged: (sessionId: string | null) => void = () => {};
   public onSessionCreated: (session: ChatSession) => void = () => {};
@@ -82,15 +93,12 @@ export class ChatService {
   constructor(private serverUrl: string = 'http://localhost:5001') {
     this.socket = io(this.serverUrl, {
       transports: ['websocket', 'polling'],
-      autoConnect: false, // Don't connect immediately
+      autoConnect: false,
     });
     this.initializeSocketListeners();
-    this.connect(); // Manually connect
+    this.connect();
   }
 
-  /**
-   * Manually connects the socket.
-   */
   public connect(): void {
     if (this.socket.connected) return;
     this.socket.connect();
@@ -169,7 +177,7 @@ export class ChatService {
     this.socket.on(
       'progress',
       (data: { message: string; stage: string; messageId: string }) => {
-        console.log('Received progress:', data);
+        // console.log('Received progress:', data);
         if (this.currentTypingMessage) {
           this.currentTypingMessage.content = data.message;
           this.onMessageUpdated(this.currentTypingMessage);
@@ -257,7 +265,7 @@ export class ChatService {
         this.onMessageUpdated(this.currentTypingMessage);
         this.currentTypingMessage = null;
       }
-    }, 60000 * 5); // 5 minutes timeout
+    }, 60000 * 5);
   }
 
   private stopProcessing(): void {
@@ -277,14 +285,21 @@ export class ChatService {
     }
   }
 
+  /**
+   * UPDATED: Accepts an array of Attachment objects for rendering
+   */
   private addLocalMessage(
     content: string,
     role: 'assistant' | 'user',
     isSystem = false,
     serverId?: string,
     context: string | null = null,
-    attachmentNames: string[] | null = null
+    attachments: Attachment[] | null = null
   ): Message {
+
+    // Legacy support: extract names from attachment objects
+    const attachmentNames = attachments ? attachments.map(a => a.name) : null;
+
     const localMessage: Message = {
       id: this.generateId(),
       serverId: serverId,
@@ -294,8 +309,8 @@ export class ChatService {
       timestamp: new Date(),
       isTyping: isSystem,
       rating: null,
-      attachmentNames: attachmentNames,
-      attachmentName: attachmentNames?.[0] || null
+      attachmentNames: attachmentNames, // Legacy
+      attachments: attachments || undefined // New structure with URLs
     };
     this.messages.push(localMessage);
     this.onMessageAdded(localMessage);
@@ -322,7 +337,6 @@ export class ChatService {
   }
 
   public async addUserMessage(content: string, attachmentFiles: File[] | null = null): Promise<ChatResponse> {
-
     const hasFiles = attachmentFiles && attachmentFiles.length > 0;
 
     if (!content.trim() && !hasFiles) {
@@ -338,18 +352,31 @@ export class ChatService {
       return { success: false, error: 'Not connected to the chat server.' };
     }
 
+    // 1. Prepare local attachments for immediate rendering (preview)
+    // We create a Blob URL so the image shows up instantly before server processing.
+    let localAttachments: Attachment[] | null = null;
+
+    if (attachmentFiles && attachmentFiles.length > 0) {
+        localAttachments = attachmentFiles.map(file => ({
+            name: file.name,
+            url: URL.createObjectURL(file), // <--- Creates local preview URL
+            type: file.type
+        }));
+    }
+
     const userMessage = this.addLocalMessage(
       content.trim(),
       'user',
       false,
       undefined,
       null,
-      attachmentFiles?.map(f => f.name) || null
+      localAttachments
     );
 
     this.startProcessing();
 
     try {
+      // 2. Prepare payload for Server (Base64)
       let attachmentsPayload: any[] = [];
       if (hasFiles && attachmentFiles) {
         attachmentsPayload = await Promise.all(
@@ -375,12 +402,7 @@ export class ChatService {
         attachments: attachmentsPayload,
       };
 
-      console.log('Emitting prompt event:', {
-        prompt: promptData.prompt,
-        sessionId: promptData.sessionId,
-        attachments: `${attachmentsPayload.length} file(s)`
-      });
-
+      console.log('Emitting prompt event with attachments:', attachmentsPayload.length);
       this.socket.emit('prompt', promptData);
 
     } catch (error) {
@@ -443,31 +465,20 @@ export class ChatService {
     try {
       const response = await fetch(`${this.serverUrl}/stats`, {
         method: 'GET',
-        headers: {
-          'Content-Type': 'application/json',
-        }
+        headers: { 'Content-Type': 'application/json' }
       });
-      if (!response.ok) {
-        throw new Error(`Server responded with ${response.status}`);
-      }
-      const data: EvaluationStats = await response.json();
-      return data;
+      if (!response.ok) throw new Error(`Server responded with ${response.status}`);
+      return await response.json();
     } catch (error) {
       console.error('Failed to fetch evaluation stats:', error);
       return { count: 0, median: null };
     }
   }
 
-  // --- NEW SESSION METHODS ---
-
   public async getAllSessions(): Promise<ChatSession[]> {
     try {
-      const response = await fetch(`${this.serverUrl}/sessions`, {
-        method: 'GET'
-      });
-      if (!response.ok) {
-        throw new Error(`Server responded with ${response.status}`);
-      }
+      const response = await fetch(`${this.serverUrl}/sessions`, { method: 'GET' });
+      if (!response.ok) throw new Error(`Server responded with ${response.status}`);
       const sessions: ChatSession[] = await response.json();
       return sessions.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
     } catch (error) {
@@ -476,51 +487,63 @@ export class ChatService {
     }
   }
 
-  // --- MODIFIED: To handle timestamps from server ---
+  // --- MODIFIED: Load Session Messages with S3 Link Parsing ---
   public async loadSessionMessages(sessionId: string): Promise<void> {
     try {
       const response = await fetch(`${this.serverUrl}/sessions/${sessionId}/messages`, {
         method: 'GET'
       });
-      if (!response.ok) {
-        throw new Error(`Server responded with ${response.status}`);
-      }
+      if (!response.ok) throw new Error(`Server responded with ${response.status}`);
 
       const historyItems: ServerHistoryMessageItem[] = await response.json();
 
       this.messages = [];
       this.onChatCleared();
 
-      // Base fallback time just in case, though we try to use real data
       const fallbackBaseTime = new Date();
 
       this.messages = historyItems.flatMap((item, index) => {
         const [assistantContent, assistantContext] = this.parseMessageAndContext(item.response);
 
-        let attachmentNames: string[] | null = null;
-        if (item.attachments) {
-            attachmentNames = item.attachments;
+        // --- ATTACHMENT PARSING LOGIC ---
+        let attachments: Attachment[] = [];
+        let attachmentNames: string[] = [];
+
+        // Helper to create attachment object from URL or Relative Path
+        const createAttachment = (pathOrUrl: string): Attachment => {
+            // 1. Check if it is already a full URL (e.g. S3 link)
+            const isFullUrl = pathOrUrl.startsWith('http');
+
+            // 2. If it's a relative path (like 'uploads/xyz.png'), prepend the server URL
+            // remove leading slash if present to avoid double slashes
+            const cleanPath = pathOrUrl.startsWith('/') ? pathOrUrl.slice(1) : pathOrUrl;
+
+            const url = isFullUrl
+                ? pathOrUrl
+                : `${this.serverUrl}/${cleanPath}`;
+
+            // 3. Extract just the filename for display (e.g., "tvm_flow.png")
+            const name = pathOrUrl.split('/').pop() || 'file';
+
+            return { name, url };
+        };
+
+        if (item.attachments && Array.isArray(item.attachments)) {
+            attachments = item.attachments.map(createAttachment);
+            attachmentNames = attachments.map(a => a.name);
         } else if (item.attachment) {
-            attachmentNames = [item.attachment];
+            attachments = [createAttachment(item.attachment)];
+            attachmentNames = attachments.map(a => a.name);
         }
 
         // --- DATE PARSING LOGIC ---
-        let userTimestamp: Date;
-        if (item.question_timestamp) {
-            userTimestamp = new Date(item.question_timestamp);
-        } else {
-            // Fallback: generate fake time based on index
-            userTimestamp = new Date(fallbackBaseTime.getTime() + index * 2000);
-        }
+        let userTimestamp: Date = item.question_timestamp
+            ? new Date(item.question_timestamp)
+            : new Date(fallbackBaseTime.getTime() + index * 2000);
 
-        let assistantTimestamp: Date;
-        if (item.response_timestamp) {
-            assistantTimestamp = new Date(item.response_timestamp);
-        } else {
-            // Fallback: 1 second after user message
-            assistantTimestamp = new Date(userTimestamp.getTime() + 1000);
-        }
-        // --- END DATE PARSING ---
+        let assistantTimestamp: Date = item.response_timestamp
+            ? new Date(item.response_timestamp)
+            : new Date(userTimestamp.getTime() + 1000);
 
         const userMessage: Message = {
           id: this.generateId(),
@@ -528,11 +551,11 @@ export class ChatService {
           content: item.question,
           context: null,
           role: 'user',
-          timestamp: userTimestamp, // Use server time
+          timestamp: userTimestamp,
           isTyping: false,
           rating: item.evaluation > 0 ? item.evaluation : null,
-          attachmentNames: attachmentNames,
-          attachmentName: attachmentNames?.[0] || null
+          attachments: attachments, // Now contains valid Full URLs
+          attachmentNames: attachmentNames
         };
 
         const assistantMessage: Message = {
@@ -541,7 +564,7 @@ export class ChatService {
           content: assistantContent,
           context: assistantContext,
           role: 'assistant',
-          timestamp: assistantTimestamp, // Use server time
+          timestamp: assistantTimestamp,
           isTyping: false,
           rating: item.evaluation > 0 ? item.evaluation : null
         };
@@ -562,7 +585,6 @@ export class ChatService {
       console.error(`Failed to load messages for session ${sessionId}:`, error);
     }
   }
-  // --- END MODIFICATION ---
 
   public startNewSession(): void {
     this.isReadOnly = false;

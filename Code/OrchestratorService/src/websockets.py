@@ -2,18 +2,33 @@ import uuid
 import datetime
 import base64
 import logging
+import io  # <--- ADD THIS
 from typing import List
-from flask import request, Flask
+from flask import request, Flask, send_file, abort  # <--- ADD send_file, abort
 from flask_socketio import SocketIO, emit
 
 from Code.OrchestratorService.src.minio_service import MinioService
 from Code.OrchestratorService.src.database_repository import DatabaseRepository
-from Code.OrchestratorService.src.orchestrator import Orchestrator, WaitingStage  # Kept this dependency
+from Code.OrchestratorService.src.orchestrator import Orchestrator, WaitingStage
+
 
 def init_routes(app: Flask, socketio: SocketIO, minio: MinioService, log: logging.Logger):
-
     log.info("Registering application routes and Socket.IO handlers...")
     database_repo = DatabaseRepository()
+
+    @app.route('/uploads/<path:filename>', methods=['GET'])
+    def get_uploaded_file(filename):
+        # log.info(f"HTTP [GET] /uploads/{filename} received")
+        try:
+            response = minio.get_file("/uploads/" + filename)
+            file_data = io.BytesIO(response.read())
+            content_type = response.headers.get('content-type', 'application/octet-stream')
+            response.close()
+            return send_file(file_data, mimetype=content_type)
+
+        except Exception as e:
+            log.error(f"Error retrieving file {filename}: {e}")
+            return abort(404)
 
     @app.route('/stats', methods=['GET'])
     def get_stats():
@@ -82,7 +97,8 @@ def init_routes(app: Flask, socketio: SocketIO, minio: MinioService, log: loggin
             if not prompt:
                 error = data.get('error')
                 if error:
-                    log.warning(f"  - Specialized agent reported error for session {sessionId}, message {messageId}: {error}")
+                    log.warning(
+                        f"  - Specialized agent reported error for session {sessionId}, message {messageId}: {error}")
                     return {"status": "Specialized agent error received"}, 200
 
             if not prompt:
@@ -153,16 +169,12 @@ def init_routes(app: Flask, socketio: SocketIO, minio: MinioService, log: loggin
 
     @socketio.on('connect')
     def handle_connect():
-        print(f"Socket client connected: {request.sid}") # Keep print for quick debug
+        print(f"Socket client connected: {request.sid}")  # Keep print for quick debug
         log.info(f"Socket client connected: {request.sid}")
 
     @socketio.on('prompt')
     def handle_prompt(data):
-        """
-        Handles the 'prompt' event from the client.
-        'data' can now contain: { 'prompt': 'Hello', 'attachments': [ ... ] }
-        """
-        print(f"Prompt event received from {request.sid}")  # Keep print for quick debug
+        print(f"Prompt event received from {request.sid}")
 
         if (old_session := data.get('sessionId')) != None:
             if not database_repo.get_session_thumbnail(data.get('sessionId')):
@@ -225,7 +237,7 @@ def init_routes(app: Flask, socketio: SocketIO, minio: MinioService, log: loggin
                         emit('error',
                              {'message': f"Invalid file encoding for {filename}.", 'conversationId': sessionId,
                               'messageId': messageId})
-                        return  # Fail the whole prompt if one file is bad
+                        return
 
                     new_minio_name = minio_service.upload_file(
                         file_data=file_bytes,
@@ -271,4 +283,3 @@ def init_routes(app: Flask, socketio: SocketIO, minio: MinioService, log: loggin
     @socketio.on('disconnect')
     def handle_disconnect():
         log.info(f"Socket client disconnected: {request.sid}")
-
