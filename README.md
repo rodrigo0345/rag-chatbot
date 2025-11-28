@@ -104,3 +104,11 @@ helpdesk-chatbot/
 ├── Makefile                     # Make commands
 └── docker-compose.yml           # Docker Compose config
 ```
+
+## 🤖 Specialized Agent
+
+In order to add new specialized agents you need to:
+
+- Modify the **Code/specialistAgent/src/config/agentConfig.json** file
+- Modify the **docker-compose.yml** file, taking into consideration the **koha-specialist-agent** and **redmine-specialist-agent** services' structure
+    - This may lead to adding new variables to the .env file
