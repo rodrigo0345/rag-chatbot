@@ -16,6 +16,8 @@ Docker will handle other requisites.
 
 This builds all microservices (frontend, globalagent, orchestrator, specialist):
 
+- **Important Note**: make sure that the EMBEDDING_MODEL variable declared in the makefile matches the EMBEDDING_MODEL from the .env file. 
+
 ```bash
 # Build all Docker images
 bash build.sh
