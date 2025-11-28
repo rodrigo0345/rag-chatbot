@@ -24,6 +24,11 @@ const copiedMessageId = ref<string | null>(null);
 const attachedFiles = ref<File[]>([]);
 const fileInput = ref<HTMLInputElement | null>(null);
 
+const isImage = (filename: string): boolean => {
+  if (!filename) return false;
+  return /\.(jpg|jpeg|png|gif|webp|bmp|svg)$/i.test(filename);
+};
+
 // --- NEW METHOD: Parse Markdown ---
 const renderMarkdown = (content: string) => {
   if (!content) return '';
@@ -310,34 +315,60 @@ const removeAttachment = (fileToRemove: File) => {
       <div ref="messagesContainer" class="flex-1 overflow-y-auto chatgpt-scrollbar px-4 py-6 space-y-6 max-w-6xl w-full mx-auto">
         <div v-for="message in messages" :key="message.id" class="flex flex-col group">
 
-          <div v-if="message.role === 'user'" class="flex justify-end mb-2">
-            <div class="flex items-start">
-              <div class="flex-1">
-                <div class="bg-blue-600 rounded-2xl rounded-br-md px-4 py-3 ml-12">
-                  <div v-if="message.attachmentNames && message.attachmentNames.length > 0" class="mb-2 space-y-1">
-                    <div v-for="name in message.attachmentNames" :key="name" class="p-2 bg-blue-500 rounded-md text-white text-sm flex items-center space-x-2">
-                      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-4 h-4 flex-shrink-0">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M18.375 12.739l-7.693 7.693a4.5 4.5 0 01-6.364-6.364l10.94-10.94A3.375 3.375 0 0119.5 7.372l-10.94 10.94a2.25 2.25 0 01-3.182-3.182l7.693-7.693a.75.75 0 011.06 1.06l-7.693 7.693a.75.75 0 001.06 1.06l10.94-10.94a1.875 1.875 0 10-2.652-2.652L6.83 12.739a3 3 0 004.243 4.243l7.693-7.693a.75.75 0 011.06-1.06l-7.693 7.693z" />
-                      </svg>
-                      <span class="truncate" :title="name">{{ name }}</span>
-                    </div>
-                  </div>
-                  <p v-if="message.content" class="text-white text-sm leading-relaxed whitespace-pre-wrap">{{ message.content }}</p>
-                </div>
-                <div class="flex justify-end items-center space-x-2 mt-1 mr-4">
-                  <button @click="copyToClipboard(message)" class="p-0.5 rounded-md hover:bg-chatgpt-border group" :title="copiedMessageId === message.id ? 'Copied!' : 'Copy message'">
-                     <svg v-if="copiedMessageId === message.id" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-4 h-4 text-green-500"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>
-                     <svg v-else xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-4 h-4 text-chatgpt-text-secondary group-hover:text-chatgpt-text"><path stroke-linecap="round" stroke-linejoin="round" d="M15.666 3.888A2.25 2.25 0 0013.5 2.25h-3c-1.03 0-1.9.693-2.166 1.638m7.332 0c.055.194.084.4.084.612v0a2.25 2.25 0 01-2.25 2.25H9A2.25 2.25 0 016.75 4.5v0c0-.212.03-.418.084-.612m7.332 0c.646.049 1.288.11 1.927.184 1.1.128 1.907 1.077 1.907 2.185V19.5a2.25 2.25 0 01-2.25 2.25H6.75A2.25 2.25 0 014.5 19.5V6.257c0-1.108.806-2.057 1.907-2.185a48.208 48.208 0 011.927-.184" /></svg>
-                  </button>
-                  <span class="text-xs text-chatgpt-text-secondary">{{ formatTime(message.timestamp) }}</span>
-                </div>
-              </div>
-              <div class="w-8 h-8 bg-chatgpt-accent rounded-full flex items-center justify-center flex-shrink-0 ml-3 mt-1">
-                <span class="text-xs font-semibold text-white">You</span>
-              </div>
-            </div>
-          </div>
+<div v-if="message.role === 'user'" class="flex justify-end mb-2">
+  <div class="flex items-start">
+    <div class="flex-1">
+      <div class="bg-blue-600 rounded-2xl rounded-br-md px-4 py-3 ml-12">
 
+        <div v-if="message.attachments && message.attachments.length > 0" class="mb-2 flex flex-col items-end gap-2">
+          <div v-for="(att, index) in message.attachments" :key="index">
+
+            <div v-if="isImage(att.name)" class="relative group">
+              <a :href="att.url" target="_blank" class="block overflow-hidden rounded-lg border-2 border-blue-400/30">
+                <img
+                  :src="att.url"
+                  :alt="att.name"
+                  class="max-w-[240px] max-h-[240px] object-cover hover:opacity-90 transition-opacity"
+                  loading="lazy"
+                />
+              </a>
+            </div>
+
+            <a v-else :href="att.url" target="_blank" class="flex items-center space-x-2 p-2 bg-blue-500 hover:bg-blue-400 rounded-md text-white text-sm transition-colors cursor-pointer border border-blue-400">
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-4 h-4 flex-shrink-0">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M18.375 12.739l-7.693 7.693a4.5 4.5 0 01-6.364-6.364l10.94-10.94A3.375 3.375 0 0119.5 7.372l-10.94 10.94a2.25 2.25 0 01-3.182-3.182l7.693-7.693a.75.75 0 011.06 1.06l-7.693 7.693a.75.75 0 001.06 1.06l10.94-10.94a1.875 1.875 0 10-2.652-2.652L6.83 12.739a3 3 0 004.243 4.243l7.693-7.693a.75.75 0 011.06-1.06l-7.693 7.693z" />
+              </svg>
+              <span class="truncate max-w-[150px]" :title="att.name">{{ att.name }}</span>
+            </a>
+
+          </div>
+        </div>
+
+        <div v-else-if="message.attachmentNames && message.attachmentNames.length > 0" class="mb-2 space-y-1">
+           <div v-for="name in message.attachmentNames" :key="name" class="p-2 bg-blue-500 rounded-md text-white text-sm flex items-center space-x-2">
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-4 h-4 flex-shrink-0">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M18.375 12.739l-7.693 7.693a4.5 4.5 0 01-6.364-6.364l10.94-10.94A3.375 3.375 0 0119.5 7.372l-10.94 10.94a2.25 2.25 0 01-3.182-3.182l7.693-7.693a.75.75 0 011.06 1.06l-7.693 7.693a.75.75 0 001.06 1.06l10.94-10.94a1.875 1.875 0 10-2.652-2.652L6.83 12.739a3 3 0 004.243 4.243l7.693-7.693a.75.75 0 011.06-1.06l-7.693 7.693z" />
+              </svg>
+              <span class="truncate">{{ name }}</span>
+            </div>
+        </div>
+
+        <p v-if="message.content" class="text-white text-sm leading-relaxed whitespace-pre-wrap">{{ message.content }}</p>
+      </div>
+
+      <div class="flex justify-end items-center space-x-2 mt-1 mr-4">
+        <button @click="copyToClipboard(message)" class="p-0.5 rounded-md hover:bg-chatgpt-border group" :title="copiedMessageId === message.id ? 'Copied!' : 'Copy message'">
+            <svg v-if="copiedMessageId === message.id" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-4 h-4 text-green-500"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>
+            <svg v-else xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-4 h-4 text-chatgpt-text-secondary group-hover:text-chatgpt-text"><path stroke-linecap="round" stroke-linejoin="round" d="M15.666 3.888A2.25 2.25 0 0013.5 2.25h-3c-1.03 0-1.9.693-2.166 1.638m7.332 0c.055.194.084.4.084.612v0a2.25 2.25 0 01-2.25 2.25H9A2.25 2.25 0 016.75 4.5v0c0-.212.03-.418.084-.612m7.332 0c.646.049 1.288.11 1.927.184 1.1.128 1.907 1.077 1.907 2.185V19.5a2.25 2.25 0 01-2.25 2.25H6.75A2.25 2.25 0 014.5 19.5V6.257c0-1.108.806-2.057 1.907-2.185a48.208 48.208 0 011.927-.184" /></svg>
+        </button>
+        <span class="text-xs text-chatgpt-text-secondary">{{ formatTime(message.timestamp) }}</span>
+      </div>
+    </div>
+    <div class="w-8 h-8 bg-chatgpt-accent rounded-full flex items-center justify-center flex-shrink-0 ml-3 mt-1">
+      <span class="text-xs font-semibold text-white">You</span>
+    </div>
+  </div>
+</div>
           <div v-else-if="message.role === 'assistant'" class="flex justify-start mb-2">
             <div v-if="message.isTyping && !isProcessing" class="w-full text-center text-xs text-chatgpt-text-secondary">
               {{ message.content }}
