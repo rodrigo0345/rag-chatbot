@@ -112,3 +112,9 @@ In order to add new specialized agents you need to:
 - Modify the **Code/specialistAgent/src/config/agentConfig.json** file
 - Modify the **docker-compose.yml** file, taking into consideration the **koha-specialist-agent** and **redmine-specialist-agent** services' structure
     - This may lead to adding new variables to the .env file
+
+## 💾 Update RAG
+
+To update the knowledge base on the pinecone database, the Code/Chunking/chunk_data.py file should be executed using the following command:
+
+- python -m chunk_data.py --chunk_size (default=500) --chunk_overlap (default=0) --data_path ./path/to/pdf_data --rag_db database_name --clean_db true/false --max_workers num_threads
