@@ -5,7 +5,7 @@ import { ChatService, type Message, type ChatSession } from '@/services/ChatServ
 import { marked } from 'marked';
 
 // --- Service Initialization ---
-const chatService = new ChatService('http://localhost:5001');
+const chatService = new ChatService(`http://${import.meta.env.VITE_ORCHESTRATOR_ADDRESS}:${import.meta.env.VITE_ORCHESTRATOR_PORT}`);
 
 // --- Reactive State ---
 const messages = ref<Message[]>([]);

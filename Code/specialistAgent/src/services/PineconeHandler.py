@@ -19,12 +19,12 @@ class PineconeHandler:
         self.minimumThreshold=minimumThreshold
         self.maxHierarchyLevel=maxHierarchyLevel
         self.topK=topK
-        self.index = self.getIndex()
 
         print("Loading Sentence Transformer...")
         self._model = SentenceTransformer(os.getenv("EMBEDDING_MODEL"))
         print("Model Loaded")
 
+        self.index = self.getIndex()
     def getIndex(self):
         existingIndexes = [index["name"] for index in self.pc.list_indexes()]
 
